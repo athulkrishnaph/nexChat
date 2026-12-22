@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware';
+import { uploadChatMediaMiddleware } from '../../middleware/upload.middleware';
 import { validateBody } from '../../middleware/validate.middleware';
 import * as chatController from './chat.controller';
 import { createConversationSchema, editMessageSchema, sendMessageSchema } from './chat.validation';
@@ -13,6 +14,11 @@ router.post('/', validateBody(createConversationSchema), chatController.createOr
 router.delete('/:id', chatController.deleteConversation);
 router.get('/:id/messages', chatController.getMessages);
 router.post('/:id/messages', validateBody(sendMessageSchema), chatController.sendMessage);
+router.post(
+  '/:id/attachments',
+  uploadChatMediaMiddleware.array('files', 5),
+  chatController.sendAttachments
+);
 router.patch(
   '/:id/messages/:messageId',
   validateBody(editMessageSchema),

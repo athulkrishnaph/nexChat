@@ -1,12 +1,23 @@
 import { User } from '../../../core/models/user.model';
 
 export type DeleteMessageScope = 'me' | 'everyone';
+export type AttachmentType = 'image' | 'video' | 'document';
+
+export interface MessageAttachment {
+  url: string;
+  publicId?: string;
+  type: AttachmentType;
+  name: string;
+  mimeType: string;
+  size: number;
+}
 
 export interface Message {
   id: string;
   conversationId: string;
   sender: User | string;
   content: string;
+  attachments?: MessageAttachment[];
   read: boolean;
   readBy?: string[];
   edited?: boolean;

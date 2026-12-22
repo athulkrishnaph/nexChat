@@ -96,6 +96,7 @@
       [conversationId]="conversation.id"
       [sending]="sendingMessage()"
       (messageSubmitted)="onSendMessage($event)"
+      (mediaSubmitted)="onSendMedia($event)"
       (typingChanged)="onTypingChanged($event)"
     />
   </div>

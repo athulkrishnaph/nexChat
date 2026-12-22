@@ -14,6 +14,9 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in your shell or root .env file}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
       CLIENT_URL: ${CLIENT_URL:-}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
 
   # Retained for optional local MongoDB 7 development (start with: docker compose --profile local-db up -d mongodb)
   mongodb:

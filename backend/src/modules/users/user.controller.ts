@@ -1,5 +1,6 @@
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../../middleware/auth.middleware';
+import { ApiError } from '../../utils/api-error';
 import { asyncHandler } from '../../utils/async-handler';
 import { emitUserDeleted, emitUserStatus } from '../chat/chat.socket';
 import * as userService from './user.service';
@@ -22,6 +23,15 @@ export const updateProfile = asyncHandler(async (req: AuthenticatedRequest, res:
   if (input.status) {
     emitUserStatus(req.userId!, input.status);
   }
+  res.status(200).json({ user });
+});
+
+export const uploadAvatar = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.file) {
+    throw new ApiError(400, 'Please select an image file to upload.');
+  }
+
+  const user = await userService.uploadAvatar(req.userId!, req.file);
   res.status(200).json({ user });
 });
 

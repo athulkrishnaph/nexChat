@@ -85,6 +85,30 @@ export class UserApiService {
     );
   }
 
+  uploadAvatar(file: File): Observable<User> {
+    this.userState.setUploadingAvatar(true);
+    this.userState.setError(null);
+
+    const formData = new FormData();
+    formData.append('avatar', file);
+
+    return this.http.post<{ user: User }>(`${this.apiBase}/profile/avatar`, formData).pipe(
+      map((response) => response.user),
+      tap((updatedUser) => {
+        this.authState.updateCurrentUser(updatedUser);
+        this.userState.upsertUser(updatedUser);
+        this.toast.success('Profile picture uploaded.');
+      }),
+      catchError((err: unknown) => {
+        const message = this.extractError(err, 'Failed to upload profile picture.');
+        this.userState.setError(message);
+        this.toast.error(message);
+        return throwError(() => new Error(message));
+      }),
+      finalize(() => this.userState.setUploadingAvatar(false))
+    );
+  }
+
   deleteOwnAccount(): Observable<void> {
     const currentId = this.authState.currentUserId();
     this.userState.setDeletingUserId(currentId || 'self');

@@ -81,6 +81,28 @@ export class ConversationList implements OnInit {
     return this.chatState.getOtherParticipant(conversation)?.status ?? 'offline';
   }
 
+  getLastMessagePreview(conversation: Conversation): string {
+    const last = conversation.lastMessage;
+    if (!last) {
+      return 'No messages yet';
+    }
+    if (last.content) {
+      return last.content;
+    }
+    const firstAttachment = last.attachments?.[0];
+    if (!firstAttachment) {
+      return 'No messages yet';
+    }
+    switch (firstAttachment.type) {
+      case 'image':
+        return 'Photo';
+      case 'video':
+        return 'Video';
+      default:
+        return firstAttachment.name || 'Document';
+    }
+  }
+
   selectConversation(conversation: Conversation): void {
     this.conversationSelected.emit(conversation);
   }

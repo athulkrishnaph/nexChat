@@ -22,7 +22,7 @@ import { Conversation, DeleteMessageScope, Message } from '../../models/chat.mod
 import { ChatApiService } from '../../services/chat-api.service';
 import { ChatSocketService } from '../../services/chat-socket.service';
 import { ChatStateService } from '../../stores/chat-state.service';
-import { MessageInput } from '../message-input/message-input';
+import { MediaMessageSubmit, MessageInput } from '../message-input/message-input';
 
 interface PendingMessageDelete {
   message: Message;
@@ -123,6 +123,18 @@ export class ChatWindow {
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe();
     }
+  }
+
+  onSendMedia(payload: MediaMessageSubmit): void {
+    const conv = this.activeConversation();
+    if (!conv) {
+      return;
+    }
+
+    this.chatApi
+      .sendMediaMessage(conv.id, payload.files, payload.content)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe();
   }
 
   onStartEdit(message: Message): void {

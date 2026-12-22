@@ -1,4 +1,5 @@
 import { FilterQuery, Types } from 'mongoose';
+import { uploadBufferToCloudinary } from '../../config/cloudinary';
 import { ConversationModel } from '../../models/conversation.model';
 import { MessageModel } from '../../models/message.model';
 import { IUser, UserModel } from '../../models/user.model';
@@ -46,6 +47,26 @@ export const updateProfile = async (userId: string, input: UpdateProfileInput) =
   const user = await UserModel.findByIdAndUpdate(
     userId,
     { $set: updateFields },
+    { new: true, runValidators: true }
+  );
+
+  if (!user) {
+    throw new ApiError(404, 'User not found.');
+  }
+
+  return user.toJSON();
+};
+
+export const uploadAvatar = async (userId: string, file: Express.Multer.File) => {
+  const uploaded = await uploadBufferToCloudinary(file.buffer, {
+    folder: 'nexchat/avatars',
+    resourceType: 'image',
+    transformation: [{ width: 400, height: 400, crop: 'fill', gravity: 'face' }]
+  });
+
+  const user = await UserModel.findByIdAndUpdate(
+    userId,
+    { $set: { avatar: uploaded.url } },
     { new: true, runValidators: true }
   );
 

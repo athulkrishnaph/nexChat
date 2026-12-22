@@ -104,6 +104,33 @@ export class ChatApiService {
       );
   }
 
+  sendMediaMessage(conversationId: string, files: File[], content = ''): Observable<Message> {
+    this.chatState.setSendingMessage(true);
+
+    const formData = new FormData();
+    for (const file of files) {
+      formData.append('files', file);
+    }
+    if (content.trim()) {
+      formData.append('content', content.trim());
+    }
+
+    return this.http
+      .post<{ message: Message }>(`${this.apiBase}/${conversationId}/attachments`, formData)
+      .pipe(
+        map((res) => res.message),
+        tap((message) => {
+          this.chatState.addMessage(message);
+        }),
+        catchError((err: unknown) => {
+          const message = this.extractError(err, 'Failed to upload attachments.');
+          this.toast.error(message);
+          return throwError(() => new Error(message));
+        }),
+        finalize(() => this.chatState.setSendingMessage(false))
+      );
+  }
+
   editMessage(conversationId: string, messageId: string, content: string): Observable<Message> {
     this.chatState.setMutatingMessage(true);
 

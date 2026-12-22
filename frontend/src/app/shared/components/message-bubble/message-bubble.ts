@@ -52,7 +52,12 @@ export class MessageBubble implements OnChanges {
   }
 
   get canEdit(): boolean {
-    return this.isOwn && !this.message.deletedForEveryone && !this.message.pending;
+    return (
+      this.isOwn &&
+      !this.message.deletedForEveryone &&
+      !this.message.pending &&
+      this.message.content.trim().length > 0
+    );
   }
 
   get canDeleteForEveryone(): boolean {
@@ -62,6 +67,16 @@ export class MessageBubble implements OnChanges {
   get isSaveDisabled(): boolean {
     const trimmed = this.editForm.controls.content.value.trim();
     return this.savingEdit || this.editForm.invalid || trimmed === this.message.content;
+  }
+
+  formatFileSize(bytes: number): string {
+    if (bytes < 1024) {
+      return `${bytes} B`;
+    }
+    if (bytes < 1024 * 1024) {
+      return `${(bytes / 1024).toFixed(1)} KB`;
+    }
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
 
   ngOnChanges(changes: SimpleChanges): void {

@@ -15,6 +15,7 @@ export class UserStateService {
   private readonly onlineUserIdsSignal = signal<Set<string>>(new Set());
   private readonly loadingSignal = signal<boolean>(false);
   private readonly savingProfileSignal = signal<boolean>(false);
+  private readonly uploadingAvatarSignal = signal<boolean>(false);
   private readonly deletingUserIdSignal = signal<string | null>(null);
   private readonly errorSignal = signal<string | null>(null);
 
@@ -23,6 +24,7 @@ export class UserStateService {
   readonly onlineUserIds = this.onlineUserIdsSignal.asReadonly();
   readonly loading = this.loadingSignal.asReadonly();
   readonly savingProfile = this.savingProfileSignal.asReadonly();
+  readonly uploadingAvatar = this.uploadingAvatarSignal.asReadonly();
   readonly deletingUserId = this.deletingUserIdSignal.asReadonly();
   readonly error = this.errorSignal.asReadonly();
 
@@ -147,6 +149,10 @@ export class UserStateService {
     this.savingProfileSignal.set(saving);
   }
 
+  setUploadingAvatar(uploading: boolean): void {
+    this.uploadingAvatarSignal.set(uploading);
+  }
+
   setDeletingUserId(userId: string | null): void {
     this.deletingUserIdSignal.set(userId);
   }
@@ -162,6 +168,7 @@ export class UserStateService {
     this.onlineUserIdsSignal.set(new Set());
     this.loadingSignal.set(false);
     this.savingProfileSignal.set(false);
+    this.uploadingAvatarSignal.set(false);
     this.deletingUserIdSignal.set(null);
     this.errorSignal.set(null);
   }

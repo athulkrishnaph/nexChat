@@ -2,6 +2,8 @@ server {
     listen ${PORT};
     server_name _;
 
+    client_max_body_size 30M;
+
     root /usr/share/nginx/html;
     index index.html;
 

@@ -18,5 +18,8 @@ export const env = {
   mongoUri: requireEnv('MONGO_URI', 'mongodb://127.0.0.1:27017/nexchat'),
   jwtSecret: requireEnv('JWT_SECRET', 'nexchat-dev-secret-change-in-production'),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '7d',
-  clientUrl: process.env.CLIENT_URL ?? (nodeEnv === 'production' ? '' : 'http://localhost:4200')
+  clientUrl: process.env.CLIENT_URL ?? (nodeEnv === 'production' ? '' : 'http://localhost:4200'),
+  cloudinaryCloudName: process.env.CLOUDINARY_CLOUD_NAME ?? '',
+  cloudinaryApiKey: process.env.CLOUDINARY_API_KEY ?? '',
+  cloudinaryApiSecret: process.env.CLOUDINARY_API_SECRET ?? ''
 };

@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
 import mongoose from 'mongoose';
+import multer from 'multer';
 import { env } from '../config/env';
 import { ApiError } from '../utils/api-error';
 
@@ -18,6 +19,17 @@ export const errorHandler = (
       message: err.message,
       ...(err.errors ? { errors: err.errors } : {})
     });
+    return;
+  }
+
+  if (err instanceof multer.MulterError) {
+    const message =
+      err.code === 'LIMIT_FILE_SIZE'
+        ? 'Uploaded file exceeds the maximum allowed size.'
+        : err.code === 'LIMIT_FILE_COUNT'
+          ? 'You can attach at most 5 files per message.'
+          : err.message;
+    res.status(400).json({ message });
     return;
   }
 

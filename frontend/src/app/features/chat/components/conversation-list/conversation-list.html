@@ -56,7 +56,7 @@
 
             <div class="d-flex align-items-center justify-content-between gap-2">
               <span class="text-muted text-truncate small preview-label">
-                {{ conv.lastMessage?.content || 'No messages yet' }}
+                {{ getLastMessagePreview(conv) }}
               </span>
               <div class="d-flex align-items-center gap-1 flex-shrink-0">
                 @if (conv.unreadCount > 0) {

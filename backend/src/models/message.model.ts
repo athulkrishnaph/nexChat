@@ -1,9 +1,21 @@
 import { Document, Schema, Types, model } from 'mongoose';
 
+export type AttachmentType = 'image' | 'video' | 'document';
+
+export interface IAttachment {
+  url: string;
+  publicId?: string;
+  type: AttachmentType;
+  name: string;
+  mimeType: string;
+  size: number;
+}
+
 export interface IMessage extends Document {
   conversationId: Types.ObjectId;
   sender: Types.ObjectId;
   content: string;
+  attachments: IAttachment[];
   readBy: Types.ObjectId[];
   deletedFor: Types.ObjectId[];
   deletedForEveryone: boolean;
@@ -13,6 +25,18 @@ export interface IMessage extends Document {
   createdAt: Date;
   updatedAt: Date;
 }
+
+const attachmentSchema = new Schema<IAttachment>(
+  {
+    url: { type: String, required: true },
+    publicId: { type: String },
+    type: { type: String, enum: ['image', 'video', 'document'], required: true },
+    name: { type: String, required: true },
+    mimeType: { type: String, required: true },
+    size: { type: Number, required: true }
+  },
+  { _id: false }
+);
 
 const messageSchema = new Schema<IMessage>(
   {
@@ -29,9 +53,13 @@ const messageSchema = new Schema<IMessage>(
     },
     content: {
       type: String,
-      required: true,
       trim: true,
-      maxlength: 2000
+      maxlength: 2000,
+      default: ''
+    },
+    attachments: {
+      type: [attachmentSchema],
+      default: []
     },
     readBy: [
       {
@@ -80,6 +108,7 @@ const messageSchema = new Schema<IMessage>(
 
         if (ret.deletedForEveryone) {
           ret.content = 'This message was deleted';
+          ret.attachments = [];
           ret.edited = false;
         }
 

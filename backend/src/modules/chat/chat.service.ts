@@ -1,6 +1,10 @@
 import { Types } from 'mongoose';
+import {
+  CloudinaryResourceType,
+  uploadBufferToCloudinary
+} from '../../config/cloudinary';
 import { ConversationModel, IConversation } from '../../models/conversation.model';
-import { MessageModel } from '../../models/message.model';
+import { AttachmentType, IAttachment, MessageModel } from '../../models/message.model';
 import { UserModel } from '../../models/user.model';
 import { ApiError } from '../../utils/api-error';
 import { CreateConversationInput } from './chat.validation';
@@ -169,14 +173,21 @@ export const getMessages = async (conversationId: string, userId: string) => {
 export const createMessage = async (
   conversationId: string,
   senderId: string,
-  content: string
+  content: string,
+  attachments: IAttachment[] = []
 ) => {
   const conversation = await ensureConversationMember(conversationId, senderId);
+  const trimmedContent = content.trim();
+
+  if (!trimmedContent && attachments.length === 0) {
+    throw new ApiError(400, 'Message text or an attachment is required.');
+  }
 
   const message = await MessageModel.create({
     conversationId: conversation._id,
     sender: new Types.ObjectId(senderId),
-    content: content.trim(),
+    content: trimmedContent,
+    attachments,
     readBy: []
   });
 
@@ -189,6 +200,53 @@ export const createMessage = async (
     message: message.toJSON(),
     participantIds: conversation.participants.map(String)
   };
+};
+
+const resolveAttachmentKinds = (
+  mimeType: string
+): { attachmentType: AttachmentType; resourceType: CloudinaryResourceType } => {
+  if (mimeType.startsWith('image/')) {
+    return { attachmentType: 'image', resourceType: 'image' };
+  }
+  if (mimeType.startsWith('video/')) {
+    return { attachmentType: 'video', resourceType: 'video' };
+  }
+  return { attachmentType: 'document', resourceType: 'raw' };
+};
+
+export const createMediaMessage = async (
+  conversationId: string,
+  senderId: string,
+  files: Express.Multer.File[],
+  content = ''
+) => {
+  await ensureConversationMember(conversationId, senderId);
+
+  if (files.length === 0) {
+    throw new ApiError(400, 'Please select at least one file to share.');
+  }
+
+  const attachments: IAttachment[] = await Promise.all(
+    files.map(async (file) => {
+      const { attachmentType, resourceType } = resolveAttachmentKinds(file.mimetype);
+      const uploaded = await uploadBufferToCloudinary(file.buffer, {
+        folder: `nexchat/chat/${conversationId}`,
+        resourceType,
+        fileName: file.originalname
+      });
+
+      return {
+        url: uploaded.url,
+        publicId: uploaded.publicId,
+        type: attachmentType,
+        name: file.originalname,
+        mimeType: file.mimetype,
+        size: uploaded.bytes || file.size
+      };
+    })
+  );
+
+  return createMessage(conversationId, senderId, content, attachments);
 };
 
 export const editMessage = async (
@@ -254,6 +312,7 @@ export const deleteMessage = async (
     message.deletedForEveryone = true;
     message.deletedAt = new Date();
     message.content = 'This message was deleted';
+    message.attachments = [];
     message.edited = false;
     await message.save();
     await message.populate('sender', 'name email avatar status');

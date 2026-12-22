@@ -49,6 +49,9 @@ git push
    - `MONGO_URI` = `<your MongoDB Atlas connection string>`
    - `JWT_SECRET` = `<strong random secret>`
    - `JWT_EXPIRES_IN` = `7d`
+   - `CLOUDINARY_CLOUD_NAME` = `<your Cloudinary cloud name>` *(for profile photo & chat media uploads)*
+   - `CLOUDINARY_API_KEY` = `<your Cloudinary API key>`
+   - `CLOUDINARY_API_SECRET` = `<your Cloudinary API secret>`
    - *(Render automatically injects `PORT`; Nginx binds to `$PORT` while Node.js runs internally on `127.0.0.1:5001`.)*
 5. Click **Create Web Service**.
 

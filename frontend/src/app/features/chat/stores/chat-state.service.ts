@@ -231,6 +231,7 @@ export class ChatStateService {
       conversationId,
       deletedForEveryone: true,
       edited: false,
+      attachments: [],
       content: 'This message was deleted'
     });
   }

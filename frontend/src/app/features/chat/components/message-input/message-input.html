@@ -1,19 +1,54 @@
 <form [formGroup]="messageForm" (ngSubmit)="onSubmit()" class="message-input-bar bg-white border-top p-3" novalidate>
+  @if (selectedFiles().length > 0) {
+    <div class="selected-files d-flex flex-wrap gap-2 mb-2">
+      @for (file of selectedFiles(); track file.name + '-' + $index) {
+        <div class="file-chip d-inline-flex align-items-center gap-2 bg-light border rounded-3 px-2 py-1 small">
+          <i [class]="getFileIcon(file)" aria-hidden="true"></i>
+          <span class="text-truncate file-chip-name" [title]="file.name">{{ file.name }}</span>
+          <span class="text-muted">({{ formatBytes(file.size) }})</span>
+          <button
+            type="button"
+            class="btn-close file-chip-remove"
+            aria-label="Remove attachment"
+            [disabled]="sending"
+            (click)="removeFile($index)"
+          ></button>
+        </div>
+      }
+    </div>
+  }
+
   <div class="d-flex align-items-end gap-2">
+    <input
+      #mediaFileInput
+      type="file"
+      multiple
+      class="d-none"
+      accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip"
+      (change)="onFilesSelected($event)"
+    />
+
+    <button
+      type="button"
+      class="btn btn-light attach-btn"
+      title="Attach photos, videos, or documents"
+      aria-label="Attach photos, videos, or documents"
+      [disabled]="disabled || sending || selectedFiles().length >= 5"
+      (click)="mediaFileInput.click()"
+    >
+      <i class="fa-solid fa-paperclip" aria-hidden="true"></i>
+    </button>
+
     <div class="flex-grow-1">
       <textarea
         rows="1"
         class="form-control message-textarea"
         formControlName="content"
-        placeholder="Type a message... (Enter to send, Shift+Enter for new line)"
+        placeholder="Type a message or attach media... (Enter to send)"
         [attr.disabled]="disabled ? true : null"
         (keydown)="onKeyDown($event)"
       ></textarea>
-      <app-validation-message
-        [control]="messageForm.controls.content"
-        fieldName="Message"
-        [customMessages]="{ required: 'Please type a message before sending.' }"
-      />
+      <app-validation-message [control]="messageForm.controls.content" fieldName="Message" />
     </div>
 
     <app-button
@@ -21,7 +56,7 @@
       label="Send"
       icon="fa-solid fa-paper-plane"
       [loading]="sending"
-      [disabled]="disabled || messageForm.invalid"
+      [disabled]="!canSend"
     />
   </div>
 </form>

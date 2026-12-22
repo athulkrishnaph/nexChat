@@ -3,3 +3,27 @@
   max-height: 120px;
   border-radius: 0.75rem;
 }
+
+.attach-btn {
+  height: 38px;
+  width: 38px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.625rem;
+  flex-shrink: 0;
+  color: var(--nex-text-muted);
+
+  &:hover:not(:disabled) {
+    color: var(--nex-primary);
+  }
+}
+
+.file-chip-name {
+  max-width: 160px;
+}
+
+.file-chip-remove {
+  font-size: 0.6rem;
+}

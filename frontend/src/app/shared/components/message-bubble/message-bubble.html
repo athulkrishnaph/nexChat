@@ -84,7 +84,57 @@
           <span>This message was deleted</span>
         </div>
       } @else {
-        <div class="message-text text-break">{{ message.content }}</div>
+        @if (message.attachments?.length) {
+          <div class="attachments-stack d-flex flex-column gap-2" [class.mb-2]="!!message.content">
+            @for (item of message.attachments; track item.url) {
+              @switch (item.type) {
+                @case ('image') {
+                  <a
+                    [href]="item.url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="d-block rounded-3 overflow-hidden"
+                  >
+                    <img
+                      [src]="item.url"
+                      [alt]="item.name"
+                      class="attachment-image img-fluid rounded-3"
+                      loading="lazy"
+                    />
+                  </a>
+                }
+                @case ('video') {
+                  <video
+                    [src]="item.url"
+                    controls
+                    preload="metadata"
+                    class="attachment-video rounded-3 w-100"
+                  ></video>
+                }
+                @default {
+                  <a
+                    [href]="item.url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    [download]="item.name"
+                    class="attachment-doc d-flex align-items-center gap-2 p-2 rounded-3 text-decoration-none"
+                  >
+                    <i class="fa-regular fa-file-lines fs-5 flex-shrink-0" aria-hidden="true"></i>
+                    <div class="min-w-0 flex-grow-1">
+                      <div class="small fw-semibold text-truncate">{{ item.name }}</div>
+                      <div class="doc-size">{{ formatFileSize(item.size) }}</div>
+                    </div>
+                    <i class="fa-solid fa-arrow-down-to-line flex-shrink-0" aria-hidden="true"></i>
+                  </a>
+                }
+              }
+            }
+          </div>
+        }
+
+        @if (message.content) {
+          <div class="message-text text-break">{{ message.content }}</div>
+        }
       }
 
       <div class="message-meta d-flex align-items-center justify-content-end gap-1 mt-1">

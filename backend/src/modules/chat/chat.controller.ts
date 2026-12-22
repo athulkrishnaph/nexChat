@@ -45,6 +45,23 @@ export const sendMessage = asyncHandler(async (req: AuthenticatedRequest, res: R
   res.status(201).json({ message });
 });
 
+export const sendAttachments = asyncHandler(
+  async (req: AuthenticatedRequest, res: Response) => {
+    const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+    const content = typeof req.body?.content === 'string' ? req.body.content : '';
+
+    const { message, participantIds } = await chatService.createMediaMessage(
+      String(req.params.id),
+      req.userId!,
+      files,
+      content
+    );
+
+    emitNewMessage(participantIds, message);
+    res.status(201).json({ message });
+  }
+);
+
 export const editMessage = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
   const { content } = req.body as EditMessageInput;
   const { message, participantIds } = await chatService.editMessage(
