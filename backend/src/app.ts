@@ -11,11 +11,11 @@ export const createApp = () => {
   const app = express();
 
   app.get('/', (req, res) => res.json({ message: "Welcome to NexChat", version: "1.0.0" }))
-  
+
   app.use(helmet());
   app.use(
     cors({
-      origin: env.clientUrl,
+      origin: env.clientUrl || true,
       credentials: true
     })
   );

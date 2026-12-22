@@ -1,6 +1,6 @@
 # nexChat — MEAN Stack Real-Time Chat Application
 
-A real-time chat application built with **MongoDB**, **Express**, **Angular 21**, **Node.js (TypeScript)**, and **Socket.IO**.
+A real-time chat application built with **MongoDB Atlas**, **Express**, **Angular 21**, **Node.js (TypeScript)**, and **Socket.IO**.
 
 ---
 
@@ -8,123 +8,117 @@ A real-time chat application built with **MongoDB**, **Express**, **Angular 21**
 
 ```text
 nexChat/
-├── docker-compose.yml   # MongoDB 7 container configuration
-├── backend/             # Express + TypeScript + Mongoose + Socket.IO API (port 5001)
-└── frontend/            # Angular 21 + Signals + Reactive Forms + Bootstrap UI (port 4200)
+├── backend/                  # Express + TypeScript + Mongoose + Socket.IO API
+├── frontend/                 # Angular 21 + Signals + Reactive Forms + Bootstrap UI
+├── docker/
+│   ├── entrypoint.sh         # Renders Nginx $PORT config and starts Supervisor
+│   ├── nginx.conf.template   # Reverse proxy (/ -> Angular, /api/ & /socket.io/ -> Node)
+│   └── supervisord.conf      # Supervises Node.js backend + Nginx in one container
+├── Dockerfile                # Multi-stage single-container production build
+├── docker-compose.yml        # Local testing of combined image (+ optional local-db)
+├── .env.example              # Example environment variables for Docker Compose
+└── Readme.md
 ```
 
 ---
 
-## Prerequisites
+## Deploy to Render (Single Web Service via Docker)
 
-Make sure the following are installed on your machine:
+The entire app (Angular frontend + Nginx reverse proxy + Node.js/Socket.IO backend) runs inside **one Docker container** on **one Render Web Service**.
 
-- **Node.js** `v22+` and **npm**
-- **Docker Desktop** (for running MongoDB)
+### 1. Push to GitHub
 
----
-
-## Quick Start (Run Everything Locally)
-
-Open terminals in the project root (`nexChat/`).
-
-### 1. Start MongoDB (Docker)
-
-Make sure Docker Desktop is running, then start the MongoDB container:
+Ensure `.env` files are **not** committed (covered by `.gitignore`), then push your code:
 
 ```powershell
-docker compose up -d
+git add .
+git commit -m "feat: configure single-container Docker deployment for Render"
+git push
 ```
 
-To verify MongoDB is running:
+### 2. Create the Render Web Service
+
+1. Open [Render Dashboard](https://dashboard.render.com/) → **New + → Web Service**.
+2. Connect your GitHub repository.
+3. Configure the service:
+   - **Name:** `nexchat` (or your choice)
+   - **Root Directory:** *(leave blank / project root `.`)*
+   - **Runtime:** `Docker` *(Render uses the root `Dockerfile` automatically)*
+4. Add **Environment Variables**:
+   - `NODE_ENV` = `production`
+   - `MONGO_URI` = `<your MongoDB Atlas connection string>`
+   - `JWT_SECRET` = `<strong random secret>`
+   - `JWT_EXPIRES_IN` = `7d`
+   - *(Render automatically injects `PORT`; Nginx binds to `$PORT` while Node.js runs internally on `127.0.0.1:5001`.)*
+5. Click **Create Web Service**.
+
+### 3. Verify Live Deployment
+
+- Health check: `https://<your-service>.onrender.com/api/health` → `{ "status": "ok", "service": "nexchat-backend" }`
+- Open `https://<your-service>.onrender.com`, register two accounts in separate browser/Incognito windows, and verify real-time chat, typing indicators, online status, edit/delete message, and read receipts.
+
+---
+
+## Test the Combined Docker Container Locally
+
+1. Copy `.env.example` to `.env` in the project root and set `MONGO_URI` (MongoDB Atlas URI) and `JWT_SECRET`:
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+2. Build and start the combined container:
+
+   ```powershell
+   docker compose up --build -d
+   ```
+
+3. Open [http://localhost:8080](http://localhost:8080).
+
+4. Stop the container:
+
+   ```powershell
+   docker compose down
+   ```
+
+> **Optional Local MongoDB 7:** If you want to test with a local MongoDB container instead of Atlas, start the `local-db` profile:
+> ```powershell
+> docker compose --profile local-db up -d mongodb
+> ```
+
+---
+
+## Local Development Without Docker (Hot Reload)
+
+### 1. Backend (`http://localhost:5001`)
 
 ```powershell
-docker ps
+cd backend
+npm install
+npm run dev
 ```
 
-To stop MongoDB later:
+*(Ensure `backend/.env` has `PORT=5001`, `MONGO_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN=7d`, and `CLIENT_URL=http://localhost:4200`.)*
+
+### 2. Frontend (`http://localhost:4200`)
 
 ```powershell
-docker compose down
+cd frontend
+npm install --legacy-peer-deps
+npm start
 ```
-
----
-
-### 2. Configure & Start the Backend (`http://localhost:5001`)
-
-1. Navigate to `backend/` and install dependencies (if not already installed):
-
-   ```powershell
-   cd backend
-   npm install
-   ```
-
-2. Verify `backend/.env` exists (copy from `backend/.env.example` if needed):
-
-   ```env
-   PORT=5001
-   NODE_ENV=development
-   MONGO_URI=mongodb://127.0.0.1:27017/nexchat
-   JWT_SECRET=nexchat-dev-secret-change-in-production
-   JWT_EXPIRES_IN=7d
-   CLIENT_URL=http://localhost:4200
-   ```
-
-3. Start the backend development server:
-
-   ```powershell
-   npm run dev
-   ```
-
-4. Confirm the API is healthy by opening [http://localhost:5001/api/health](http://localhost:5001/api/health) — you should see:
-
-   ```json
-   { "status": "ok", "service": "nexchat-backend" }
-   ```
-
----
-
-### 3. Start the Frontend (`http://localhost:4200`)
-
-Open a **second terminal** in the project root:
-
-1. Navigate to `frontend/` and install dependencies (if not already installed):
-
-   ```powershell
-   cd frontend
-   npm install --legacy-peer-deps
-   ```
-
-2. Start the Angular 21 dev server:
-
-   ```powershell
-   npm start
-   ```
-
-3. Open your browser at [http://localhost:4200](http://localhost:4200).
-
----
-
-## Testing Real-Time Chat
-
-1. Open [http://localhost:4200](http://localhost:4200) and register your first account (e.g., Alice).
-2. Open an **Incognito / Private** browser window at [http://localhost:4200](http://localhost:4200) and register a second account (e.g., Bob).
-3. Go to **People**, click **Message** on the other user, and send messages to see live delivery, typing indicators, online status, and read receipts.
 
 ---
 
 ## Useful Commands
 
 ### Backend (`backend/`)
-
 - `npm run dev` — Start development server with live reload (`tsx watch`)
 - `npm run typecheck` — Run TypeScript type checking (`tsc --noEmit`)
 - `npm run build` — Compile TypeScript to `backend/dist/`
 - `npm start` — Run the compiled production build (`node dist/server.js`)
 
 ### Frontend (`frontend/`)
-
 - `npm start` — Start Angular dev server on port `4200`
 - `npm run build` — Build production bundle into `frontend/dist/nexchat-frontend/`
-- `npm test` — Run Vitest unit tests in watch mode
 - `npx ng test --watch=false` — Run Vitest unit tests once

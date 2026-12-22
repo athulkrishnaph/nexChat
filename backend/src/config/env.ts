@@ -10,11 +10,13 @@ const requireEnv = (key: string, fallback?: string): string => {
   return value;
 };
 
+const nodeEnv = process.env.NODE_ENV ?? 'development';
+
 export const env = {
-  port: Number(process.env.PORT ?? 5001),
-  nodeEnv: process.env.NODE_ENV ?? 'development',
+  port: Number(process.env.BACKEND_PORT ?? process.env.PORT ?? 5001),
+  nodeEnv,
   mongoUri: requireEnv('MONGO_URI', 'mongodb://127.0.0.1:27017/nexchat'),
   jwtSecret: requireEnv('JWT_SECRET', 'nexchat-dev-secret-change-in-production'),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '7d',
-  clientUrl: process.env.CLIENT_URL ?? 'http://localhost:4200'
+  clientUrl: process.env.CLIENT_URL ?? (nodeEnv === 'production' ? '' : 'http://localhost:4200')
 };

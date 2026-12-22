@@ -107,7 +107,7 @@ export const emitConversationDeleted = (
 export const initSocketServer = (httpServer: HttpServer): Server => {
   const io = new Server(httpServer, {
     cors: {
-      origin: env.clientUrl,
+      origin: env.clientUrl || true,
       credentials: true
     }
   });

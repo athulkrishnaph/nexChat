@@ -1,6 +1,24 @@
 services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: nexchat-app
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:${PORT:-80}"
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: ${PORT:-80}
+      MONGO_URI: ${MONGO_URI:?Set MONGO_URI in your shell or root .env file}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in your shell or root .env file}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      CLIENT_URL: ${CLIENT_URL:-}
+
+  # Retained for optional local MongoDB 7 development (start with: docker compose --profile local-db up -d mongodb)
   mongodb:
     image: mongo:7
+    profiles: ["local-db"]
     container_name: nexchat-mongodb
     restart: unless-stopped
     ports:

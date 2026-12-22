@@ -12,8 +12,8 @@ const startServer = async (): Promise<void> => {
   const httpServer = http.createServer(app);
   initSocketServer(httpServer);
 
-  httpServer.listen(env.port, () => {
-    console.log(`nexChat backend listening on http://localhost:${env.port}`);
+  httpServer.listen(env.port, '0.0.0.0', () => {
+    console.log(`nexChat backend listening on http://0.0.0.0:${env.port}`);
   });
 
   const shutdown = async () => {
