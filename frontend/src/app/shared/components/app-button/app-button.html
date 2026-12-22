@@ -2,13 +2,26 @@
   [type]="type"
   [class]="buttonClasses"
   [disabled]="disabled || loading"
+  [attr.title]="hideLabelOnMobile ? label : null"
+  [attr.aria-label]="hideLabelOnMobile ? label : null"
   (click)="onClick($event)"
 >
   @if (loading) {
-    <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+    <span
+      class="spinner-border spinner-border-sm"
+      [class.me-2]="!hideLabelOnMobile"
+      [class.me-sm-2]="hideLabelOnMobile"
+      role="status"
+      aria-hidden="true"
+    ></span>
   } @else if (icon) {
-    <i [class]="icon" class="me-2" aria-hidden="true"></i>
+    <i
+      [class]="icon"
+      [class.me-2]="!hideLabelOnMobile"
+      [class.me-sm-2]="hideLabelOnMobile"
+      aria-hidden="true"
+    ></i>
   }
-  <span>{{ label }}</span>
+  <span [class.d-none]="hideLabelOnMobile" [class.d-sm-inline]="hideLabelOnMobile">{{ label }}</span>
   <ng-content />
 </button>

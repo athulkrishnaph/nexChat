@@ -11,26 +11,48 @@
           <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
         </button>
 
-        <app-avatar
-          [name]="getConversationTitle(conversation)"
-          [src]="getOtherParticipant(conversation)?.avatar"
-          size="md"
-        />
-
-        <div class="min-w-0">
-          <div class="fw-semibold text-dark text-truncate">
-            {{ getConversationTitle(conversation) }}
-          </div>
-          @if (!conversation.isGroup) {
-            <app-status-indicator
-              [status]="getOtherParticipant(conversation)?.status ?? 'offline'"
-              [showLabel]="true"
-              size="sm"
+        @if (!conversation.isGroup && getOtherParticipant(conversation); as otherUser) {
+          <button
+            type="button"
+            class="chat-user-link btn btn-link p-0 border-0 d-flex align-items-center gap-2 min-w-0 text-decoration-none text-dark text-start"
+            title="View profile"
+            (click)="openProfileModal()"
+          >
+            <app-avatar
+              [name]="getConversationTitle(conversation)"
+              [src]="otherUser.avatar"
+              size="md"
             />
-          } @else {
+
+            <div class="min-w-0">
+              <div class="chat-user-name fw-semibold text-dark text-truncate">
+                {{ getConversationTitle(conversation) }}
+              </div>
+              @if (canShowActivityStatus(otherUser)) {
+                @if (otherUser.status === 'online') {
+                  <app-status-indicator status="online" [showLabel]="true" size="sm" />
+                } @else if (otherUser.lastSeen) {
+                  <span class="small text-muted">Last seen {{ otherUser.lastSeen | relativeTime }}</span>
+                } @else {
+                  <app-status-indicator status="offline" [showLabel]="true" size="sm" />
+                }
+              }
+            </div>
+          </button>
+        } @else {
+          <app-avatar
+            [name]="getConversationTitle(conversation)"
+            [src]="getOtherParticipant(conversation)?.avatar"
+            size="md"
+          />
+
+          <div class="min-w-0">
+            <div class="fw-semibold text-dark text-truncate">
+              {{ getConversationTitle(conversation) }}
+            </div>
             <span class="small text-muted">{{ conversation.participants.length }} members</span>
-          }
-        </div>
+          </div>
+        }
       </div>
 
       <div class="d-flex align-items-center gap-2">
@@ -65,9 +87,17 @@
           <app-message-bubble
             [message]="msg"
             [isOwn]="isOwnMessage(msg)"
+            [recipientOnline]="isRecipientOnline(conversation)"
             [showSenderName]="conversation.isGroup"
             [editing]="editingMessageId() === msg.id"
             [savingEdit]="mutatingMessage()"
+            [menuOpen]="openMenuMessageId() === msg.id"
+            [selectionMode]="selectionMode()"
+            [selected]="selectedMessageIds().has(msg.id)"
+            (menuToggled)="onToggleMenu(msg.id)"
+            (menuClosed)="onCloseMenu()"
+            (selectRequested)="onStartSelection(msg)"
+            (selectionToggled)="onToggleMessageSelection(msg.id)"
             (editStarted)="onStartEdit(msg)"
             (editSaved)="onSaveEdit(msg, $event)"
             (editCancelled)="onCancelEdit()"
@@ -92,14 +122,153 @@
       }
     </div>
 
-    <app-message-input
-      [conversationId]="conversation.id"
-      [sending]="sendingMessage()"
-      (messageSubmitted)="onSendMessage($event)"
-      (mediaSubmitted)="onSendMedia($event)"
-      (typingChanged)="onTypingChanged($event)"
-    />
+    @if (selectionMode()) {
+      <div class="selection-bar bg-white border-top px-3 py-2 d-flex align-items-center justify-content-between gap-2">
+        <div class="d-flex align-items-center gap-2">
+          <button
+            type="button"
+            class="btn btn-light btn-sm"
+            aria-label="Cancel selection"
+            (click)="exitSelectionMode()"
+          >
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+          </button>
+          <span class="fw-semibold small text-dark">{{ selectedCount() }} selected</span>
+        </div>
+
+        <div class="d-flex align-items-center gap-2">
+          <app-button
+            label="Forward"
+            icon="fa-solid fa-share"
+            variant="outline-primary"
+            size="sm"
+            [hideLabelOnMobile]="true"
+            [disabled]="!canForwardSelected() || mutatingMessage()"
+            (clicked)="openForwardModal()"
+          />
+          <app-button
+            label="Delete for me"
+            icon="fa-regular fa-trash-can"
+            variant="outline-secondary"
+            size="sm"
+            [hideLabelOnMobile]="true"
+            [disabled]="selectedCount() === 0 || mutatingMessage()"
+            (clicked)="onRequestBulkDelete('me')"
+          />
+          @if (canBulkDeleteForEveryone()) {
+            <app-button
+              label="Delete for everyone"
+              icon="fa-solid fa-ban"
+              variant="danger"
+              size="sm"
+              [hideLabelOnMobile]="true"
+              [disabled]="mutatingMessage()"
+              (clicked)="onRequestBulkDelete('everyone')"
+            />
+          }
+        </div>
+      </div>
+    } @else {
+      <app-message-input
+        [conversationId]="conversation.id"
+        [sending]="sendingMessage()"
+        (messageSubmitted)="onSendMessage($event)"
+        (mediaSubmitted)="onSendMedia($event)"
+        (typingChanged)="onTypingChanged($event)"
+      />
+    }
   </div>
+
+  @if (!conversation.isGroup && getOtherParticipant(conversation); as otherUser) {
+    <app-modal
+      [open]="profileModalOpen()"
+      [title]="otherUser.name"
+      (closed)="closeProfileModal()"
+    >
+      <div class="text-center pb-2">
+        <div class="mb-3">
+          <app-avatar
+            [name]="otherUser.name"
+            [src]="otherUser.avatar"
+            size="xl"
+          />
+        </div>
+        <h5 class="fw-bold mb-1">{{ otherUser.name }}</h5>
+        <p class="text-muted small mb-2 text-truncate px-3" [title]="otherUser.email">{{ otherUser.email }}</p>
+        @if (canShowActivityStatus(otherUser)) {
+          <div class="d-flex align-items-center justify-content-center gap-2 mb-3">
+            @if (otherUser.status === 'online') {
+              <app-status-indicator status="online" [showLabel]="true" />
+            } @else if (otherUser.lastSeen) {
+              <span class="text-muted small">Last seen {{ otherUser.lastSeen | relativeTime }}</span>
+            } @else {
+              <app-status-indicator status="offline" [showLabel]="true" />
+            }
+          </div>
+        }
+        <div class="bg-light rounded-3 p-3 text-start small text-secondary">
+          {{ otherUser.bio || 'This user has not added a bio yet.' }}
+        </div>
+      </div>
+
+      <div modal-footer class="w-100 d-flex justify-content-end">
+        <app-button label="Close" variant="light" size="sm" (clicked)="closeProfileModal()" />
+      </div>
+    </app-modal>
+  }
+
+  <app-modal
+    [open]="forwardModalOpen()"
+    title="Forward Messages"
+    (closed)="closeForwardModal()"
+  >
+    <form [formGroup]="forwardSearchForm" (ngSubmit)="$event.preventDefault()" class="mb-2">
+      <app-input
+        [control]="forwardSearchForm.controls.query"
+        type="search"
+        placeholder="Search people to forward..."
+        icon="fa-solid fa-magnifying-glass"
+        fieldName="Search"
+      />
+    </form>
+
+    <div class="forward-user-list overflow-y-auto">
+      @for (user of forwardCandidates(); track user.id) {
+        <label class="forward-user-item d-flex align-items-center justify-content-between gap-3 p-2 rounded-3 cursor-pointer">
+          <div class="d-flex align-items-center gap-2 min-w-0">
+            <app-avatar [name]="user.name" [src]="user.avatar" size="sm" />
+            <div class="min-w-0">
+              <div class="fw-semibold small text-dark text-truncate">{{ user.name }}</div>
+              <div class="small text-muted text-truncate">{{ user.email }}</div>
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            class="form-check-input flex-shrink-0"
+            [checked]="forwardTargetUserIds().has(user.id)"
+            (change)="toggleForwardTarget(user.id)"
+          />
+        </label>
+      } @empty {
+        <div class="text-center text-muted small py-3">No matching users found.</div>
+      }
+    </div>
+
+    <div modal-footer class="w-100 d-flex justify-content-between align-items-center gap-2">
+      <span class="small text-muted">{{ forwardTargetUserIds().size }} recipient(s)</span>
+      <div class="d-flex gap-2">
+        <app-button label="Cancel" variant="light" size="sm" (clicked)="closeForwardModal()" />
+        <app-button
+          label="Forward"
+          icon="fa-solid fa-share"
+          size="sm"
+          [loading]="mutatingMessage()"
+          [disabled]="forwardTargetUserIds().size === 0"
+          (clicked)="confirmForward()"
+        />
+      </div>
+    </div>
+  </app-modal>
 
   <app-confirmation-dialog
     [open]="!!pendingDelete()"

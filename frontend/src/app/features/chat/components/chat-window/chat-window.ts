@@ -3,21 +3,30 @@ import {
   DestroyRef,
   ElementRef,
   EventEmitter,
+  HostListener,
   Output,
   Signal,
   ViewChild,
+  computed,
   effect,
   signal
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { User } from '../../../../core/models/user.model';
 import { AuthStateService } from '../../../../core/services/auth-state.service';
+import { AppButton } from '../../../../shared/components/app-button/app-button';
+import { AppInput } from '../../../../shared/components/app-input/app-input';
 import { Avatar } from '../../../../shared/components/avatar/avatar';
 import { ConfirmationDialog } from '../../../../shared/components/confirmation-dialog/confirmation-dialog';
 import { EmptyState } from '../../../../shared/components/empty-state/empty-state';
 import { Loader } from '../../../../shared/components/loader/loader';
 import { MessageBubble } from '../../../../shared/components/message-bubble/message-bubble';
+import { Modal } from '../../../../shared/components/modal/modal';
 import { StatusIndicator } from '../../../../shared/components/status-indicator/status-indicator';
+import { RelativeTimePipe } from '../../../../shared/pipes/relative-time.pipe';
+import { UserApiService } from '../../../users/services/user-api.service';
+import { UserStateService } from '../../../users/stores/user-state.service';
 import { Conversation, DeleteMessageScope, Message } from '../../models/chat.model';
 import { ChatApiService } from '../../services/chat-api.service';
 import { ChatSocketService } from '../../services/chat-socket.service';
@@ -25,21 +34,30 @@ import { ChatStateService } from '../../stores/chat-state.service';
 import { MediaMessageSubmit, MessageInput } from '../message-input/message-input';
 
 interface PendingMessageDelete {
-  message: Message;
+  messageIds: string[];
   scope: DeleteMessageScope;
+}
+
+interface ForwardSearchForm {
+  query: FormControl<string>;
 }
 
 @Component({
   selector: 'app-chat-window',
   standalone: true,
   imports: [
+    ReactiveFormsModule,
+    AppButton,
+    AppInput,
     Avatar,
     StatusIndicator,
     MessageBubble,
     MessageInput,
     Loader,
     EmptyState,
-    ConfirmationDialog
+    Modal,
+    ConfirmationDialog,
+    RelativeTimePipe
   ],
   templateUrl: './chat-window.html',
   styleUrl: './chat-window.scss'
@@ -57,13 +75,62 @@ export class ChatWindow {
   readonly mutatingMessage: Signal<boolean>;
   readonly socketConnected: Signal<boolean>;
   readonly currentUserId: Signal<string>;
+  readonly allOtherUsers: Signal<User[]>;
 
   readonly editingMessageId = signal<string | null>(null);
   readonly pendingDelete = signal<PendingMessageDelete | null>(null);
+  readonly profileModalOpen = signal(false);
+
+  // Single open dropdown & WhatsApp-style multi-select / forward state
+  readonly openMenuMessageId = signal<string | null>(null);
+  readonly selectionMode = signal(false);
+  readonly selectedMessageIds = signal<Set<string>>(new Set());
+  readonly forwardModalOpen = signal(false);
+  readonly forwardSearchQuery = signal('');
+  readonly forwardTargetUserIds = signal<Set<string>>(new Set());
+  readonly forwardSearchForm: FormGroup<ForwardSearchForm>;
+
+  readonly selectedCount = computed(() => this.selectedMessageIds().size);
+
+  readonly selectedMessages = computed<Message[]>(() => {
+    const selected = this.selectedMessageIds();
+    return this.messages().filter((m) => selected.has(m.id));
+  });
+
+  readonly canForwardSelected = computed(() =>
+    this.selectedMessages().some((m) => !m.deletedForEveryone)
+  );
+
+  readonly canBulkDeleteForEveryone = computed(() => {
+    const list = this.selectedMessages();
+    const myId = this.currentUserId();
+    return (
+      list.length > 0 &&
+      list.every(
+        (m) => this.chatState.getSenderId(m) === myId && !m.deletedForEveryone && !m.pending
+      )
+    );
+  });
+
+  readonly forwardCandidates = computed<User[]>(() => {
+    const q = this.forwardSearchQuery().trim().toLowerCase();
+    const list = this.allOtherUsers();
+    if (!q) {
+      return list;
+    }
+    return list.filter(
+      (u) => u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)
+    );
+  });
+
+  private lastConversationId: string | null = null;
 
   constructor(
+    private readonly fb: FormBuilder,
     private readonly authState: AuthStateService,
     private readonly chatState: ChatStateService,
+    private readonly userState: UserStateService,
+    private readonly userApi: UserApiService,
     private readonly chatApi: ChatApiService,
     private readonly chatSocket: ChatSocketService,
     private readonly destroyRef: DestroyRef
@@ -76,8 +143,23 @@ export class ChatWindow {
     this.mutatingMessage = this.chatState.mutatingMessage;
     this.socketConnected = this.chatState.socketConnected;
     this.currentUserId = this.authState.currentUserId;
+    this.allOtherUsers = this.userState.otherUsers;
+
+    this.forwardSearchForm = this.fb.nonNullable.group({
+      query: ['']
+    });
+
+    this.forwardSearchForm.controls.query.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((value) => this.forwardSearchQuery.set(value));
 
     effect(() => {
+      const convId = this.activeConversation()?.id ?? null;
+      if (convId !== this.lastConversationId) {
+        this.lastConversationId = convId;
+        this.openMenuMessageId.set(null);
+        this.exitSelectionMode();
+      }
       this.messages();
       this.typingUsers();
       queueMicrotask(() => this.scrollToBottom());
@@ -85,13 +167,30 @@ export class ChatWindow {
   }
 
   get deleteDialogTitle(): string {
-    return this.pendingDelete()?.scope === 'everyone' ? 'Delete for Everyone' : 'Delete Message';
+    return this.pendingDelete()?.scope === 'everyone' ? 'Delete for Everyone' : 'Delete Messages';
   }
 
   get deleteDialogMessage(): string {
-    return this.pendingDelete()?.scope === 'everyone'
-      ? 'Delete this message for everyone in the conversation? This action cannot be undone.'
-      : 'Delete this message from your view? Other participants will still see it.';
+    const pending = this.pendingDelete();
+    const count = pending?.messageIds.length ?? 0;
+    const noun = count === 1 ? 'this message' : `${count} selected messages`;
+    return pending?.scope === 'everyone'
+      ? `Delete ${noun} for everyone in the conversation? This action cannot be undone.`
+      : `Delete ${noun} from your view? Other participants will still see them.`;
+  }
+
+  @HostListener('document:click')
+  onDocumentClick(): void {
+    if (this.openMenuMessageId()) {
+      this.openMenuMessageId.set(null);
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey(): void {
+    if (this.openMenuMessageId()) {
+      this.openMenuMessageId.set(null);
+    }
   }
 
   getConversationTitle(conversation: Conversation): string {
@@ -102,8 +201,58 @@ export class ChatWindow {
     return this.chatState.getOtherParticipant(conversation);
   }
 
+  canShowActivityStatus(user: User | null | undefined): boolean {
+    return this.userState.canViewActivityStatus(user);
+  }
+
+  isRecipientOnline(conversation: Conversation): boolean {
+    const onlineIds = this.userState.onlineUserIds();
+    const myId = this.currentUserId();
+    return conversation.participants.some((p) => p.id !== myId && onlineIds.has(p.id));
+  }
+
   isOwnMessage(message: Message): boolean {
     return this.chatState.getSenderId(message) === this.currentUserId();
+  }
+
+  onToggleMenu(messageId: string): void {
+    this.openMenuMessageId.update((current) => (current === messageId ? null : messageId));
+  }
+
+  onCloseMenu(): void {
+    this.openMenuMessageId.set(null);
+  }
+
+  onStartSelection(message: Message): void {
+    this.openMenuMessageId.set(null);
+    this.editingMessageId.set(null);
+    this.selectionMode.set(true);
+    this.selectedMessageIds.set(new Set([message.id]));
+  }
+
+  onToggleMessageSelection(messageId: string): void {
+    this.selectedMessageIds.update((current) => {
+      const next = new Set(current);
+      if (next.has(messageId)) {
+        next.delete(messageId);
+      } else {
+        next.add(messageId);
+      }
+      return next;
+    });
+  }
+
+  exitSelectionMode(): void {
+    this.selectionMode.set(false);
+    this.selectedMessageIds.set(new Set());
+  }
+
+  openProfileModal(): void {
+    this.profileModalOpen.set(true);
+  }
+
+  closeProfileModal(): void {
+    this.profileModalOpen.set(false);
   }
 
   onSendMessage(content: string): void {
@@ -138,6 +287,7 @@ export class ChatWindow {
   }
 
   onStartEdit(message: Message): void {
+    this.openMenuMessageId.set(null);
     this.editingMessageId.set(message.id);
   }
 
@@ -157,7 +307,16 @@ export class ChatWindow {
   }
 
   onRequestDelete(message: Message, scope: DeleteMessageScope): void {
-    this.pendingDelete.set({ message, scope });
+    this.openMenuMessageId.set(null);
+    this.pendingDelete.set({ messageIds: [message.id], scope });
+  }
+
+  onRequestBulkDelete(scope: DeleteMessageScope): void {
+    const ids = Array.from(this.selectedMessageIds());
+    if (ids.length === 0) {
+      return;
+    }
+    this.pendingDelete.set({ messageIds: ids, scope });
   }
 
   onCancelDelete(): void {
@@ -166,22 +325,93 @@ export class ChatWindow {
 
   onConfirmDelete(): void {
     const pending = this.pendingDelete();
-    if (!pending) {
+    const conv = this.activeConversation();
+    if (!pending || !conv) {
+      return;
+    }
+
+    if (pending.messageIds.length === 1) {
+      const messageId = pending.messageIds[0];
+      this.chatApi
+        .deleteMessage(conv.id, messageId, pending.scope)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: () => {
+            if (this.editingMessageId() === messageId) {
+              this.editingMessageId.set(null);
+            }
+            this.pendingDelete.set(null);
+            this.exitSelectionMode();
+          },
+          error: () => {
+            this.pendingDelete.set(null);
+          }
+        });
       return;
     }
 
     this.chatApi
-      .deleteMessage(pending.message.conversationId, pending.message.id, pending.scope)
+      .bulkDeleteMessages(conv.id, pending.messageIds, pending.scope)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
-          if (this.editingMessageId() === pending.message.id) {
-            this.editingMessageId.set(null);
-          }
           this.pendingDelete.set(null);
+          this.exitSelectionMode();
         },
         error: () => {
           this.pendingDelete.set(null);
+        }
+      });
+  }
+
+  openForwardModal(): void {
+    if (!this.canForwardSelected()) {
+      return;
+    }
+    this.forwardTargetUserIds.set(new Set());
+    this.forwardSearchForm.reset({ query: '' });
+    this.forwardSearchQuery.set('');
+    this.forwardModalOpen.set(true);
+
+    if (this.allOtherUsers().length === 0) {
+      this.userApi.getUsers().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+    }
+  }
+
+  closeForwardModal(): void {
+    this.forwardModalOpen.set(false);
+    this.forwardTargetUserIds.set(new Set());
+  }
+
+  toggleForwardTarget(userId: string): void {
+    this.forwardTargetUserIds.update((current) => {
+      const next = new Set(current);
+      if (next.has(userId)) {
+        next.delete(userId);
+      } else {
+        next.add(userId);
+      }
+      return next;
+    });
+  }
+
+  confirmForward(): void {
+    const messageIds = this.selectedMessages()
+      .filter((m) => !m.deletedForEveryone)
+      .map((m) => m.id);
+    const targetUserIds = Array.from(this.forwardTargetUserIds());
+
+    if (messageIds.length === 0 || targetUserIds.length === 0) {
+      return;
+    }
+
+    this.chatApi
+      .forwardMessages(messageIds, targetUserIds)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.closeForwardModal();
+          this.exitSelectionMode();
         }
       });
   }

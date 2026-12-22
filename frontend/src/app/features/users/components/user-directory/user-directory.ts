@@ -4,6 +4,7 @@ import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule } from '@angul
 import { Router } from '@angular/router';
 import { debounceTime, distinctUntilChanged, switchMap } from 'rxjs';
 import { User } from '../../../../core/models/user.model';
+import { AuthStateService } from '../../../../core/services/auth-state.service';
 import { AppButton } from '../../../../shared/components/app-button/app-button';
 import { AppInput } from '../../../../shared/components/app-input/app-input';
 import { Avatar } from '../../../../shared/components/avatar/avatar';
@@ -51,6 +52,7 @@ export class UserDirectory implements OnInit {
     private readonly fb: FormBuilder,
     private readonly userApi: UserApiService,
     private readonly userState: UserStateService,
+    private readonly authState: AuthStateService,
     private readonly chatApi: ChatApiService,
     private readonly chatState: ChatStateService,
     private readonly router: Router,
@@ -91,6 +93,14 @@ export class UserDirectory implements OnInit {
 
   openProfile(user: User): void {
     this.userState.setSelectedUser(user);
+  }
+
+  canShowActivityStatus(user: User | null | undefined): boolean {
+    return this.userState.canViewActivityStatus(user);
+  }
+
+  get currentUserShowsActivityStatus(): boolean {
+    return this.authState.currentUser()?.showActivityStatus !== false;
   }
 
   closeProfile(): void {

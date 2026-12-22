@@ -3,7 +3,11 @@
     <div>
       <h1 class="h4 fw-bold text-dark mb-1">People Directory</h1>
       <p class="text-muted small mb-0">
-        {{ onlineCount() }} online right now · Discover teammates and start chatting
+        @if (currentUserShowsActivityStatus) {
+          {{ onlineCount() }} online right now · Discover teammates and start chatting
+        } @else {
+          Discover teammates and start chatting
+        }
       </p>
     </div>
 
@@ -49,7 +53,15 @@
                   <p class="text-muted small text-truncate mb-1" [title]="user.email">
                     {{ user.email }}
                   </p>
-                  <app-status-indicator [status]="user.status" [showLabel]="true" size="sm" />
+                  @if (canShowActivityStatus(user)) {
+                    @if (user.status === 'online') {
+                      <app-status-indicator status="online" [showLabel]="true" size="sm" />
+                    } @else if (user.lastSeen) {
+                      <span class="small text-muted">Last seen {{ user.lastSeen | relativeTime }}</span>
+                    } @else {
+                      <app-status-indicator status="offline" [showLabel]="true" size="sm" />
+                    }
+                  }
                 </div>
               </div>
 
@@ -109,12 +121,17 @@
       </div>
       <h5 class="fw-bold mb-1">{{ user.name }}</h5>
       <p class="text-muted small mb-2 text-truncate px-3" [title]="user.email">{{ user.email }}</p>
-      <div class="d-flex align-items-center justify-content-center gap-2 mb-3">
-        <app-status-indicator [status]="user.status" [showLabel]="true" />
-        @if (user.status !== 'online' && user.lastSeen) {
-          <span class="text-muted small">· Last seen {{ user.lastSeen | relativeTime }}</span>
-        }
-      </div>
+      @if (canShowActivityStatus(user)) {
+        <div class="d-flex align-items-center justify-content-center gap-2 mb-3">
+          @if (user.status === 'online') {
+            <app-status-indicator status="online" [showLabel]="true" />
+          } @else if (user.lastSeen) {
+            <span class="text-muted small">Last seen {{ user.lastSeen | relativeTime }}</span>
+          } @else {
+            <app-status-indicator status="offline" [showLabel]="true" />
+          }
+        </div>
+      }
       <div class="bg-light rounded-3 p-3 text-start small text-secondary">
         {{ user.bio || 'This user has not added a bio yet.' }}
       </div>

@@ -3,7 +3,13 @@ import { requireAuth } from '../../middleware/auth.middleware';
 import { uploadChatMediaMiddleware } from '../../middleware/upload.middleware';
 import { validateBody } from '../../middleware/validate.middleware';
 import * as chatController from './chat.controller';
-import { createConversationSchema, editMessageSchema, sendMessageSchema } from './chat.validation';
+import {
+  bulkDeleteMessagesSchema,
+  createConversationSchema,
+  editMessageSchema,
+  forwardMessagesSchema,
+  sendMessageSchema
+} from './chat.validation';
 
 const router = Router();
 
@@ -11,9 +17,15 @@ router.use(requireAuth);
 
 router.get('/', chatController.getConversations);
 router.post('/', validateBody(createConversationSchema), chatController.createOrGetConversation);
+router.post('/forward', validateBody(forwardMessagesSchema), chatController.forwardMessages);
 router.delete('/:id', chatController.deleteConversation);
 router.get('/:id/messages', chatController.getMessages);
 router.post('/:id/messages', validateBody(sendMessageSchema), chatController.sendMessage);
+router.post(
+  '/:id/messages/bulk-delete',
+  validateBody(bulkDeleteMessagesSchema),
+  chatController.bulkDeleteMessages
+);
 router.post(
   '/:id/attachments',
   uploadChatMediaMiddleware.array('files', 5),

@@ -17,6 +17,7 @@ import { Avatar } from '../../../../shared/components/avatar/avatar';
 import { EmptyState } from '../../../../shared/components/empty-state/empty-state';
 import { Loader } from '../../../../shared/components/loader/loader';
 import { RelativeTimePipe } from '../../../../shared/pipes/relative-time.pipe';
+import { UserStateService } from '../../../users/stores/user-state.service';
 import { Conversation } from '../../models/chat.model';
 import { ChatStateService } from '../../stores/chat-state.service';
 
@@ -52,6 +53,7 @@ export class ConversationList implements OnInit {
   constructor(
     private readonly fb: FormBuilder,
     private readonly chatState: ChatStateService,
+    private readonly userState: UserStateService,
     private readonly destroyRef: DestroyRef
   ) {
     this.conversations = this.chatState.filteredConversations;
@@ -79,6 +81,10 @@ export class ConversationList implements OnInit {
 
   getOtherStatus(conversation: Conversation): UserStatus {
     return this.chatState.getOtherParticipant(conversation)?.status ?? 'offline';
+  }
+
+  canShowActivityStatus(conversation: Conversation): boolean {
+    return this.userState.canViewActivityStatus(this.chatState.getOtherParticipant(conversation));
   }
 
   getLastMessagePreview(conversation: Conversation): string {

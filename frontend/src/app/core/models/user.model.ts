@@ -7,6 +7,7 @@ export interface User {
   avatar?: string;
   bio?: string;
   status: UserStatus;
+  showActivityStatus?: boolean;
   lastSeen?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -16,5 +17,5 @@ export interface UpdateProfilePayload {
   name: string;
   bio?: string;
   avatar?: string;
-  status?: UserStatus;
+  showActivityStatus?: boolean;
 }

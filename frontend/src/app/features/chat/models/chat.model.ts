@@ -22,6 +22,7 @@ export interface Message {
   readBy?: string[];
   edited?: boolean;
   editedAt?: string;
+  forwarded?: boolean;
   deletedForEveryone?: boolean;
   deletedAt?: string;
   createdAt: string;
@@ -83,4 +84,22 @@ export interface UserDeletedEventPayload {
 
 export interface ConversationDeletedEventPayload {
   conversationId: string;
+}
+
+export interface UserActivityStatusEventPayload {
+  userId: string;
+  showActivityStatus: boolean;
+}
+
+export interface BulkDeleteMessagesResponse {
+  scope: DeleteMessageScope;
+  conversationId: string;
+  messageIds: string[];
+  messages?: Message[];
+  lastMessage?: Message | null;
+}
+
+export interface ForwardMessagesResponse {
+  conversations: Conversation[];
+  forwardedCount: number;
 }

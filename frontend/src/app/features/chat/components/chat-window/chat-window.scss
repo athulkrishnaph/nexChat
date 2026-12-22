@@ -8,6 +8,20 @@
   @include custom-scrollbar;
 }
 
+.chat-user-link:hover .chat-user-name {
+  text-decoration: underline;
+  color: var(--nex-primary) !important;
+}
+
+.forward-user-list {
+  @include custom-scrollbar;
+  max-height: 280px;
+}
+
+.forward-user-item:hover {
+  background-color: var(--nex-surface-muted);
+}
+
 .live-dot {
   font-size: 0.45rem;
   vertical-align: middle;

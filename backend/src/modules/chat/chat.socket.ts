@@ -54,15 +54,24 @@ export const emitMessageDeleted = (
   }
 };
 
-export const emitReadReceipt = (conversationId: string, readerId: string): void => {
+export const emitReadReceipt = (
+  conversationId: string,
+  readerId: string,
+  participantIds: string[] = []
+): void => {
   if (!ioInstance) {
     return;
   }
 
-  ioInstance.to(getConversationRoom(conversationId)).emit('message:read', {
-    conversationId,
-    readerId
-  });
+  const payload = { conversationId, readerId };
+  if (participantIds.length > 0) {
+    for (const participantId of participantIds) {
+      ioInstance.to(getUserRoom(participantId)).emit('message:read', payload);
+    }
+    return;
+  }
+
+  ioInstance.to(getConversationRoom(conversationId)).emit('message:read', payload);
 };
 
 export const emitUserStatus = (
@@ -78,6 +87,20 @@ export const emitUserStatus = (
     userId,
     status,
     lastSeen
+  });
+};
+
+export const emitUserActivityStatus = (
+  userId: string,
+  showActivityStatus: boolean
+): void => {
+  if (!ioInstance) {
+    return;
+  }
+
+  ioInstance.emit('user:activity-status', {
+    userId,
+    showActivityStatus
   });
 };
 
@@ -275,8 +298,13 @@ export const initSocketServer = (httpServer: HttpServer): Server => {
         return;
       }
       try {
-        await chatService.markConversationRead(payload.conversationId, userId);
-        emitReadReceipt(payload.conversationId, userId);
+        const { modifiedCount, participantIds } = await chatService.markConversationRead(
+          payload.conversationId,
+          userId
+        );
+        if (modifiedCount > 0) {
+          emitReadReceipt(payload.conversationId, userId, participantIds);
+        }
       } catch {
         // Ignore unauthorized or invalid read receipts
       }

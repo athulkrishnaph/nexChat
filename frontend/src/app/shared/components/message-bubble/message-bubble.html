@@ -1,171 +1,212 @@
 <div
-  class="message-row d-flex align-items-end gap-2 mb-2"
-  [class.justify-content-end]="isOwn"
-  [class.justify-content-start]="!isOwn"
+  class="message-row d-flex align-items-center gap-2 mb-2"
+  [class.selection-active]="selectionMode"
+  [class.row-selected]="selectionMode && selected"
+  (click)="onRowClick()"
 >
-  @if (isOwn && !editing) {
-    <div class="message-actions d-flex align-items-center gap-1">
-      @if (canEdit) {
-        <button
-          type="button"
-          class="action-btn btn btn-light btn-sm"
-          title="Edit message"
-          aria-label="Edit message"
-          (click)="editStarted.emit()"
-        >
-          <i class="fa-regular fa-pen-to-square" aria-hidden="true"></i>
-        </button>
-      }
-      <button
-        type="button"
-        class="action-btn btn btn-light btn-sm"
-        title="Delete for me"
-        aria-label="Delete for me"
-        (click)="deleteRequested.emit('me')"
-      >
-        <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
-      </button>
-      @if (canDeleteForEveryone) {
-        <button
-          type="button"
-          class="action-btn btn btn-light btn-sm text-danger"
-          title="Delete for everyone"
-          aria-label="Delete for everyone"
-          (click)="deleteRequested.emit('everyone')"
-        >
-          <i class="fa-solid fa-ban" aria-hidden="true"></i>
-        </button>
-      }
+  @if (selectionMode) {
+    <div class="selection-checkbox-wrap flex-shrink-0" (click)="$event.stopPropagation()">
+      <input
+        type="checkbox"
+        class="form-check-input cursor-pointer"
+        [checked]="selected"
+        [attr.aria-label]="'Select message'"
+        (change)="selectionToggled.emit()"
+      />
     </div>
   }
 
-  <div
-    class="message-bubble px-3 py-2 rounded-4 shadow-sm"
-    [class.bubble-own]="isOwn"
-    [class.bubble-other]="!isOwn"
-    [class.bubble-deleted]="message.deletedForEveryone"
-    [class.bubble-editing]="editing"
-  >
-    @if (showSenderName && !isOwn) {
-      <div class="sender-name fw-semibold small mb-1">{{ senderName }}</div>
-    }
+  <div class="d-flex flex-grow-1" [class.justify-content-end]="isOwn" [class.justify-content-start]="!isOwn">
+    <div
+      class="message-bubble position-relative px-3 py-2 rounded-4 shadow-sm"
+      [class.bubble-own]="isOwn"
+      [class.bubble-other]="!isOwn"
+      [class.bubble-deleted]="message.deletedForEveryone"
+      [class.bubble-editing]="editing"
+      [class.menu-open]="menuOpen"
+    >
+      @if (!editing && !selectionMode) {
+        <div class="message-dropdown position-absolute" (click)="$event.stopPropagation()">
+          <button
+            type="button"
+            class="menu-trigger-btn btn btn-sm border-0 p-0"
+            aria-label="Message options"
+            [attr.aria-expanded]="menuOpen"
+            (click)="toggleMenu($event)"
+          >
+            <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+          </button>
 
-    @if (editing) {
-      <form [formGroup]="editForm" (ngSubmit)="submitEdit()" novalidate>
-        <textarea
-          rows="2"
-          class="form-control form-control-sm edit-textarea mb-1"
-          formControlName="content"
-          (keydown)="onEditKeyDown($event)"
-        ></textarea>
-        <app-validation-message [control]="editForm.controls.content" fieldName="Message" />
-        <div class="d-flex justify-content-end gap-1 mt-2">
-          <app-button
-            label="Cancel"
-            variant="light"
-            size="sm"
-            [disabled]="savingEdit"
-            (clicked)="editCancelled.emit()"
-          />
-          <app-button
-            type="submit"
-            label="Save"
-            variant="secondary"
-            size="sm"
-            [loading]="savingEdit"
-            [disabled]="isSaveDisabled"
-          />
+          @if (menuOpen) {
+            <ul
+              class="dropdown-menu show shadow-sm border-0 rounded-3 py-1"
+              [class.dropdown-menu-end]="isOwn"
+            >
+              <li>
+                <button
+                  type="button"
+                  class="dropdown-item small d-flex align-items-center gap-2 py-2"
+                  (click)="onSelectOption()"
+                >
+                  <i class="fa-regular fa-square-check" aria-hidden="true"></i>
+                  <span>Select</span>
+                </button>
+              </li>
+              @if (canEdit) {
+                <li>
+                  <button
+                    type="button"
+                    class="dropdown-item small d-flex align-items-center gap-2 py-2"
+                    (click)="onSelectEdit()"
+                  >
+                    <i class="fa-regular fa-pen-to-square" aria-hidden="true"></i>
+                    <span>Edit message</span>
+                  </button>
+                </li>
+              }
+              <li>
+                <button
+                  type="button"
+                  class="dropdown-item small d-flex align-items-center gap-2 py-2"
+                  (click)="onSelectDelete('me')"
+                >
+                  <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
+                  <span>Delete for me</span>
+                </button>
+              </li>
+              @if (canDeleteForEveryone) {
+                <li>
+                  <button
+                    type="button"
+                    class="dropdown-item small text-danger d-flex align-items-center gap-2 py-2"
+                    (click)="onSelectDelete('everyone')"
+                  >
+                    <i class="fa-solid fa-ban" aria-hidden="true"></i>
+                    <span>Delete for everyone</span>
+                  </button>
+                </li>
+              }
+            </ul>
+          }
         </div>
-      </form>
-    } @else {
-      @if (message.deletedForEveryone) {
-        <div class="deleted-text fst-italic small d-flex align-items-center gap-1">
-          <i class="fa-solid fa-ban" aria-hidden="true"></i>
-          <span>This message was deleted</span>
+      }
+
+      @if (showSenderName && !isOwn) {
+        <div class="sender-name fw-semibold small mb-1 pe-3">{{ senderName }}</div>
+      }
+
+      @if (message.forwarded && !message.deletedForEveryone) {
+        <div class="forwarded-tag fst-italic d-flex align-items-center gap-1 mb-1 pe-3">
+          <i class="fa-solid fa-share" aria-hidden="true"></i>
+          <span>Forwarded</span>
         </div>
+      }
+
+      @if (editing) {
+        <form [formGroup]="editForm" (ngSubmit)="submitEdit()" novalidate>
+          <textarea
+            rows="2"
+            class="form-control form-control-sm edit-textarea mb-1"
+            formControlName="content"
+            (keydown)="onEditKeyDown($event)"
+          ></textarea>
+          <app-validation-message [control]="editForm.controls.content" fieldName="Message" />
+          <div class="d-flex justify-content-end gap-1 mt-2">
+            <app-button
+              label="Cancel"
+              variant="light"
+              size="sm"
+              [disabled]="savingEdit"
+              (clicked)="editCancelled.emit()"
+            />
+            <app-button
+              type="submit"
+              label="Save"
+              variant="secondary"
+              size="sm"
+              [loading]="savingEdit"
+              [disabled]="isSaveDisabled"
+            />
+          </div>
+        </form>
       } @else {
-        @if (message.attachments?.length) {
-          <div class="attachments-stack d-flex flex-column gap-2" [class.mb-2]="!!message.content">
-            @for (item of message.attachments; track item.url) {
-              @switch (item.type) {
-                @case ('image') {
-                  <a
-                    [href]="item.url"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="d-block rounded-3 overflow-hidden"
-                  >
-                    <img
+        @if (message.deletedForEveryone) {
+          <div class="deleted-text fst-italic small d-flex align-items-center gap-1 pe-3">
+            <i class="fa-solid fa-ban" aria-hidden="true"></i>
+            <span>This message was deleted</span>
+          </div>
+        } @else {
+          @if (message.attachments?.length) {
+            <div class="attachments-stack d-flex flex-column gap-2" [class.mb-2]="!!message.content">
+              @for (item of message.attachments; track item.url) {
+                @switch (item.type) {
+                  @case ('image') {
+                    <a
+                      [href]="item.url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="d-block rounded-3 overflow-hidden"
+                    >
+                      <img
+                        [src]="item.url"
+                        [alt]="item.name"
+                        class="attachment-image img-fluid rounded-3"
+                        loading="lazy"
+                      />
+                    </a>
+                  }
+                  @case ('video') {
+                    <video
                       [src]="item.url"
-                      [alt]="item.name"
-                      class="attachment-image img-fluid rounded-3"
-                      loading="lazy"
-                    />
-                  </a>
-                }
-                @case ('video') {
-                  <video
-                    [src]="item.url"
-                    controls
-                    preload="metadata"
-                    class="attachment-video rounded-3 w-100"
-                  ></video>
-                }
-                @default {
-                  <a
-                    [href]="item.url"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    [download]="item.name"
-                    class="attachment-doc d-flex align-items-center gap-2 p-2 rounded-3 text-decoration-none"
-                  >
-                    <i class="fa-regular fa-file-lines fs-5 flex-shrink-0" aria-hidden="true"></i>
-                    <div class="min-w-0 flex-grow-1">
-                      <div class="small fw-semibold text-truncate">{{ item.name }}</div>
-                      <div class="doc-size">{{ formatFileSize(item.size) }}</div>
-                    </div>
-                    <i class="fa-solid fa-arrow-down-to-line flex-shrink-0" aria-hidden="true"></i>
-                  </a>
+                      controls
+                      preload="metadata"
+                      class="attachment-video rounded-3 w-100"
+                    ></video>
+                  }
+                  @default {
+                    <a
+                      [href]="item.url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      [download]="item.name"
+                      class="attachment-doc d-flex align-items-center gap-2 p-2 rounded-3 text-decoration-none"
+                    >
+                      <i class="fa-regular fa-file-lines fs-5 flex-shrink-0" aria-hidden="true"></i>
+                      <div class="min-w-0 flex-grow-1">
+                        <div class="small fw-semibold text-truncate">{{ item.name }}</div>
+                        <div class="doc-size">{{ formatFileSize(item.size) }}</div>
+                      </div>
+                      <i class="fa-solid fa-arrow-down-to-line flex-shrink-0" aria-hidden="true"></i>
+                    </a>
+                  }
                 }
               }
-            }
-          </div>
-        }
+            </div>
+          }
 
-        @if (message.content) {
-          <div class="message-text text-break">{{ message.content }}</div>
-        }
-      }
-
-      <div class="message-meta d-flex align-items-center justify-content-end gap-1 mt-1">
-        @if (message.edited && !message.deletedForEveryone) {
-          <span class="meta-edited fst-italic">edited</span>
-        }
-        <span class="meta-time">{{ message.createdAt | relativeTime: 'full' }}</span>
-        @if (isOwn) {
-          @if (message.pending) {
-            <i class="fa-regular fa-clock meta-icon" title="Sending" aria-hidden="true"></i>
-          } @else if (message.read) {
-            <i class="fa-solid fa-check-double meta-icon text-read" title="Read" aria-hidden="true"></i>
-          } @else {
-            <i class="fa-solid fa-check meta-icon" title="Sent" aria-hidden="true"></i>
+          @if (message.content) {
+            <div class="message-text text-break pe-3">{{ message.content }}</div>
           }
         }
-      </div>
-    }
-  </div>
 
-  @if (!isOwn && !editing) {
-    <div class="message-actions d-flex align-items-center gap-1">
-      <button
-        type="button"
-        class="action-btn btn btn-light btn-sm"
-        title="Delete for me"
-        aria-label="Delete for me"
-        (click)="deleteRequested.emit('me')"
-      >
-        <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
-      </button>
+        <div class="message-meta d-flex align-items-center justify-content-end gap-1 mt-1">
+          @if (message.edited && !message.deletedForEveryone) {
+            <span class="meta-edited fst-italic">edited</span>
+          }
+          <span class="meta-time">{{ message.createdAt | relativeTime: 'full' }}</span>
+          @if (isOwn) {
+            @if (message.pending) {
+              <i class="fa-regular fa-clock meta-icon" title="Sending" aria-hidden="true"></i>
+            } @else if (message.read) {
+              <i class="fa-solid fa-check-double meta-icon text-read" title="Read" aria-hidden="true"></i>
+            } @else if (recipientOnline) {
+              <i class="fa-solid fa-check-double meta-icon" title="Delivered" aria-hidden="true"></i>
+            } @else {
+              <i class="fa-solid fa-check meta-icon" title="Sent" aria-hidden="true"></i>
+            }
+          }
+        </div>
+      }
     </div>
-  }
+  </div>
 </div>

@@ -22,8 +22,9 @@ export interface IMessage extends Document {
   deletedAt?: Date;
   edited: boolean;
   editedAt?: Date;
+  forwarded: boolean;
   createdAt: Date;
-  updatedAt: Date;
+  updatedAt?: Date;
 }
 
 const attachmentSchema = new Schema<IAttachment>(
@@ -86,6 +87,10 @@ const messageSchema = new Schema<IMessage>(
     },
     editedAt: {
       type: Date
+    },
+    forwarded: {
+      type: Boolean,
+      default: false
     }
   },
   {
@@ -110,6 +115,7 @@ const messageSchema = new Schema<IMessage>(
           ret.content = 'This message was deleted';
           ret.attachments = [];
           ret.edited = false;
+          ret.forwarded = false;
         }
 
         return ret;

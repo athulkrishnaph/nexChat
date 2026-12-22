@@ -24,6 +24,7 @@ export class AppButton {
   @Input() loading = false;
   @Input() disabled = false;
   @Input() fullWidth = false;
+  @Input() hideLabelOnMobile = false;
 
   @Output() clicked = new EventEmitter<MouseEvent>();
 

@@ -65,7 +65,10 @@ export class UserStateService {
     });
 
     this.onlineCount = computed(
-      () => this.otherUsers().filter((user) => user.status === 'online').length
+      () =>
+        this.otherUsers().filter(
+          (user) => user.status === 'online' && user.showActivityStatus !== false
+        ).length
     );
   }
 
@@ -139,6 +142,33 @@ export class UserStateService {
         lastSeen: lastSeen ?? selected.lastSeen
       });
     }
+  }
+
+  updateUserActivityPreference(userId: string, showActivityStatus: boolean): void {
+    this.usersSignal.update((list) =>
+      list.map((user) =>
+        user.id === userId ? { ...user, showActivityStatus } : user
+      )
+    );
+
+    const selected = this.selectedUserSignal();
+    if (selected && selected.id === userId) {
+      this.selectedUserSignal.set({
+        ...selected,
+        showActivityStatus
+      });
+    }
+  }
+
+  canViewActivityStatus(targetUser: User | null | undefined): boolean {
+    const currentUser = this.authState.currentUser();
+    if (currentUser?.showActivityStatus === false) {
+      return false;
+    }
+    if (!targetUser || targetUser.showActivityStatus === false) {
+      return false;
+    }
+    return true;
   }
 
   setLoading(loading: boolean): void {

@@ -13,10 +13,11 @@
               <div class="min-w-0">
                 <h1 class="h4 fw-bold text-dark mb-1">My Profile</h1>
                 <p class="text-muted small mb-2 text-truncate">{{ currentUser()?.email }}</p>
-                <app-status-indicator
-                  [status]="profileForm.controls.status.value"
-                  [showLabel]="true"
-                />
+                @if (profileForm.controls.showActivityStatus.value) {
+                  <app-status-indicator status="online" [showLabel]="true" />
+                } @else {
+                  <span class="small text-muted">Activity status hidden</span>
+                }
               </div>
             </div>
 
@@ -65,15 +66,24 @@
               hint="Paste an image URL directly, or use Upload Photo above (max 5 MB)."
             />
 
-            <div class="mb-3">
-              <label for="profile-status" class="form-label fw-medium small text-secondary mb-1">
-                Availability Status
-              </label>
-              <select id="profile-status" class="form-select" formControlName="status">
-                <option value="online">Online</option>
-                <option value="away">Away</option>
-                <option value="offline">Appear Offline</option>
-              </select>
+            <div class="mb-3 p-3 rounded-3 bg-light border d-flex align-items-center justify-content-between gap-3">
+              <div>
+                <label for="show-activity-status" class="form-label fw-medium small text-dark mb-0 cursor-pointer">
+                  Show Activity Status
+                </label>
+                <div class="small text-muted">
+                  When turned on, you can see when users are online or last seen, and others can see yours.
+                </div>
+              </div>
+              <div class="form-check form-switch m-0 flex-shrink-0">
+                <input
+                  id="show-activity-status"
+                  type="checkbox"
+                  role="switch"
+                  class="form-check-input cursor-pointer"
+                  formControlName="showActivityStatus"
+                />
+              </div>
             </div>
 
             <div class="mb-4">
@@ -101,6 +111,7 @@
                 icon="fa-regular fa-trash-can"
                 variant="danger"
                 size="sm"
+                [hideLabelOnMobile]="true"
                 [loading]="!!deletingUserId()"
                 (clicked)="requestDeleteAccount()"
               />
@@ -108,6 +119,7 @@
                 type="submit"
                 label="Save Changes"
                 icon="fa-solid fa-floppy-disk"
+                [hideLabelOnMobile]="true"
                 [loading]="saving()"
                 [disabled]="profileForm.invalid || profileForm.pristine"
               />

@@ -51,7 +51,7 @@
               [name]="user.name"
               [src]="user.avatar"
               [status]="socketConnected() ? 'online' : user.status"
-              [showStatus]="true"
+              [showStatus]="user.showActivityStatus !== false"
               size="sm"
             />
             <span class="d-none d-lg-inline small fw-semibold">{{ user.name }}</span>

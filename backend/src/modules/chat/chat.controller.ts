@@ -9,7 +9,13 @@ import {
   emitReadReceipt
 } from './chat.socket';
 import * as chatService from './chat.service';
-import { CreateConversationInput, EditMessageInput, SendMessageInput } from './chat.validation';
+import {
+  BulkDeleteMessagesInput,
+  CreateConversationInput,
+  EditMessageInput,
+  ForwardMessagesInput,
+  SendMessageInput
+} from './chat.validation';
 
 export const getConversations = asyncHandler(
   async (req: AuthenticatedRequest, res: Response) => {
@@ -105,10 +111,61 @@ export const deleteMessage = asyncHandler(async (req: AuthenticatedRequest, res:
   res.status(200).json(result);
 });
 
+export const bulkDeleteMessages = asyncHandler(
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { messageIds, scope } = req.body as BulkDeleteMessagesInput;
+    const result = await chatService.bulkDeleteMessages(
+      String(req.params.id),
+      messageIds,
+      req.userId!,
+      scope
+    );
+
+    if (result.scope === 'everyone') {
+      for (const msg of result.messages) {
+        const msgId = String((msg as Record<string, unknown>).id);
+        emitMessageDeleted(result.participantIds, {
+          conversationId: result.conversationId,
+          messageId: msgId,
+          scope: 'everyone',
+          message: msg
+        });
+      }
+    }
+
+    res.status(200).json(result);
+  }
+);
+
+export const forwardMessages = asyncHandler(
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { messageIds, targetUserIds } = req.body as ForwardMessagesInput;
+    const result = await chatService.forwardMessages(
+      req.userId!,
+      messageIds,
+      targetUserIds
+    );
+
+    for (const evt of result.emittedEvents) {
+      emitNewMessage(evt.participantIds, evt.message);
+    }
+
+    res.status(201).json({
+      conversations: result.conversations,
+      forwardedCount: result.forwardedCount
+    });
+  }
+);
+
 export const markAsRead = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
   const conversationId = String(req.params.id);
-  await chatService.markConversationRead(conversationId, req.userId!);
-  emitReadReceipt(conversationId, req.userId!);
+  const { modifiedCount, participantIds } = await chatService.markConversationRead(
+    conversationId,
+    req.userId!
+  );
+  if (modifiedCount > 0) {
+    emitReadReceipt(conversationId, req.userId!, participantIds);
+  }
   res.status(200).json({ message: 'Conversation marked as read.' });
 });
 

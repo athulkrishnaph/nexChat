@@ -23,6 +23,18 @@ export const editMessageSchema = z.object({
     .max(2000, 'Message cannot exceed 2000 characters.')
 });
 
+export const bulkDeleteMessagesSchema = z.object({
+  messageIds: z.array(z.string().min(1)).min(1, 'Select at least one message.'),
+  scope: z.enum(['me', 'everyone'])
+});
+
+export const forwardMessagesSchema = z.object({
+  messageIds: z.array(z.string().min(1)).min(1, 'Select at least one message to forward.'),
+  targetUserIds: z.array(z.string().min(1)).min(1, 'Select at least one recipient.')
+});
+
 export type CreateConversationInput = z.infer<typeof createConversationSchema>;
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;
 export type EditMessageInput = z.infer<typeof editMessageSchema>;
+export type BulkDeleteMessagesInput = z.infer<typeof bulkDeleteMessagesSchema>;
+export type ForwardMessagesInput = z.infer<typeof forwardMessagesSchema>;

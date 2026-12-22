@@ -1,41 +1,98 @@
 .message-row {
-  .message-actions {
-    opacity: 0.35;
-    transition: opacity 0.15s ease;
+  border-radius: 0.75rem;
+  padding: 2px 4px;
+  transition: background-color 0.12s ease;
+
+  &.selection-active {
+    cursor: pointer;
+
+    &:hover {
+      background-color: rgba(79, 70, 229, 0.05);
+    }
   }
 
-  &:hover .message-actions,
-  &:focus-within .message-actions {
-    opacity: 1;
+  &.row-selected {
+    background-color: rgba(79, 70, 229, 0.1);
   }
-}
-
-.action-btn {
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  font-size: 0.75rem;
-  color: var(--nex-text-muted);
 }
 
 .message-bubble {
   max-width: min(75%, 520px);
+  min-width: 96px;
   line-height: 1.45;
   font-size: 0.9375rem;
+
+  &:hover .menu-trigger-btn,
+  &:focus-within .menu-trigger-btn,
+  &.menu-open .menu-trigger-btn {
+    opacity: 1;
+  }
+
+  &.menu-open {
+    z-index: 30;
+  }
+}
+
+.message-dropdown {
+  top: 4px;
+  right: 6px;
+  z-index: 20;
+
+  .dropdown-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: auto;
+    min-width: 175px;
+    z-index: 1040;
+
+    &.dropdown-menu-end {
+      right: 0;
+      left: auto;
+    }
+  }
+}
+
+.menu-trigger-btn {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-size: 0.7rem;
+  opacity: 0;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+@media (hover: none) {
+  .menu-trigger-btn {
+    opacity: 0.75;
+  }
 }
 
 .bubble-editing {
   min-width: 260px;
 }
 
+.forwarded-tag {
+  font-size: 0.72rem;
+  opacity: 0.82;
+}
+
 .bubble-own {
   background-color: var(--nex-primary);
   color: #ffffff;
   border-bottom-right-radius: 0.35rem !important;
+
+  .menu-trigger-btn {
+    color: rgba(255, 255, 255, 0.9);
+    background-color: rgba(79, 70, 229, 0.85);
+
+    &:hover {
+      background-color: rgba(255, 255, 255, 0.18);
+    }
+  }
 
   .meta-time,
   .meta-edited,
@@ -68,6 +125,16 @@
   color: var(--nex-text-main);
   border: 1px solid var(--nex-border);
   border-bottom-left-radius: 0.35rem !important;
+
+  .menu-trigger-btn {
+    color: var(--nex-text-muted);
+    background-color: rgba(255, 255, 255, 0.92);
+
+    &:hover {
+      background-color: var(--nex-surface-muted);
+      color: var(--nex-text-main);
+    }
+  }
 
   .sender-name {
     color: var(--nex-primary);

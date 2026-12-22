@@ -10,10 +10,12 @@ import {
   ReadReceiptEventPayload,
   SendMessagePayload,
   TypingEventPayload,
+  UserActivityStatusEventPayload,
   UserDeletedEventPayload,
   UserStatusEventPayload
 } from '../models/chat.model';
 import { ChatStateService } from '../stores/chat-state.service';
+import { ChatApiService } from './chat-api.service';
 
 /**
  * Manages the Socket.IO real-time connection, event listeners, and emitters.
@@ -27,6 +29,7 @@ export class ChatSocketService {
   constructor(
     private readonly authState: AuthStateService,
     private readonly chatState: ChatStateService,
+    private readonly chatApi: ChatApiService,
     private readonly userState: UserStateService
   ) {}
 
@@ -113,6 +116,14 @@ export class ChatSocketService {
       this.userState.updateUserStatus(payload.userId, payload.status, payload.lastSeen);
     });
 
+    socket.on('user:activity-status', (payload: UserActivityStatusEventPayload) => {
+      this.userState.updateUserActivityPreference(payload.userId, payload.showActivityStatus);
+      this.chatState.updateParticipantActivityPreference(
+        payload.userId,
+        payload.showActivityStatus
+      );
+    });
+
     socket.on('user:deleted', (payload: UserDeletedEventPayload) => {
       this.userState.removeUser(payload.userId);
       this.chatState.removeConversationsWithUser(payload.userId);
@@ -123,7 +134,15 @@ export class ChatSocketService {
     });
 
     socket.on('message:new', (message: Message) => {
+      const hasConversation = this.chatState
+        .conversations()
+        .some((conv) => conv.id === message.conversationId);
+
       this.chatState.addMessage(message);
+
+      if (!hasConversation) {
+        this.chatApi.getConversations().subscribe();
+      }
 
       const senderId = this.chatState.getSenderId(message);
       const isCurrentConversation = this.chatState.activeConversationId() === message.conversationId;

@@ -13,6 +13,7 @@ export const updateProfileSchema = z.object({
     .optional()
     .or(z.literal('')),
   bio: z.string().trim().max(240, 'Bio cannot exceed 240 characters.').optional(),
+  showActivityStatus: z.boolean().optional(),
   status: z.enum(['online', 'offline', 'away']).optional()
 });
 

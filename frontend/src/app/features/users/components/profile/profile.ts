@@ -2,7 +2,7 @@ import { Component, DestroyRef, OnInit, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
-import { User, UserStatus } from '../../../../core/models/user.model';
+import { User } from '../../../../core/models/user.model';
 import { AuthStateService } from '../../../../core/services/auth-state.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { AppButton } from '../../../../shared/components/app-button/app-button';
@@ -21,7 +21,7 @@ interface ProfileForm {
   name: FormControl<string>;
   avatar: FormControl<string>;
   bio: FormControl<string>;
-  status: FormControl<UserStatus>;
+  showActivityStatus: FormControl<boolean>;
 }
 
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
@@ -74,7 +74,7 @@ export class Profile implements OnInit {
       ],
       avatar: ['', [Validators.maxLength(500)]],
       bio: ['', [Validators.maxLength(240)]],
-      status: ['online' as UserStatus, [Validators.required]]
+      showActivityStatus: [true]
     });
   }
 
@@ -86,7 +86,7 @@ export class Profile implements OnInit {
         name: user.name,
         avatar: user.avatar ?? '',
         bio: user.bio ?? '',
-        status: user.status ?? 'online'
+        showActivityStatus: user.showActivityStatus ?? true
       });
     }
   }
@@ -133,7 +133,7 @@ export class Profile implements OnInit {
         name: raw.name.trim(),
         avatar: raw.avatar.trim() || undefined,
         bio: raw.bio.trim(),
-        status: raw.status
+        showActivityStatus: raw.showActivityStatus
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({

@@ -10,6 +10,7 @@ export interface IUser extends Document {
   avatar?: string;
   bio?: string;
   status: UserStatus;
+  showActivityStatus: boolean;
   lastSeen?: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -52,6 +53,10 @@ const userSchema = new Schema<IUser>(
       type: String,
       enum: ['online', 'offline', 'away'],
       default: 'offline'
+    },
+    showActivityStatus: {
+      type: Boolean,
+      default: true
     },
     lastSeen: {
       type: Date,

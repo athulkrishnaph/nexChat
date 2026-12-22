@@ -2,7 +2,7 @@ import { Response } from 'express';
 import { AuthenticatedRequest } from '../../middleware/auth.middleware';
 import { ApiError } from '../../utils/api-error';
 import { asyncHandler } from '../../utils/async-handler';
-import { emitUserDeleted, emitUserStatus } from '../chat/chat.socket';
+import { emitUserActivityStatus, emitUserDeleted, emitUserStatus } from '../chat/chat.socket';
 import * as userService from './user.service';
 import { UpdateProfileInput } from './user.validation';
 
@@ -22,6 +22,9 @@ export const updateProfile = asyncHandler(async (req: AuthenticatedRequest, res:
   const user = await userService.updateProfile(req.userId!, input);
   if (input.status) {
     emitUserStatus(req.userId!, input.status);
+  }
+  if (input.showActivityStatus !== undefined) {
+    emitUserActivityStatus(req.userId!, input.showActivityStatus);
   }
   res.status(200).json({ user });
 });

@@ -40,7 +40,7 @@
             [name]="getTitle(conv)"
             [src]="getOtherAvatar(conv)"
             [status]="getOtherStatus(conv)"
-            [showStatus]="!conv.isGroup"
+            [showStatus]="!conv.isGroup && canShowActivityStatus(conv)"
             size="md"
           />
 

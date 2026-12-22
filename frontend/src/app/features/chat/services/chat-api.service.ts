@@ -3,10 +3,13 @@ import { Injectable } from '@angular/core';
 import { Observable, catchError, finalize, map, of, tap, throwError } from 'rxjs';
 import { environment } from '../../../../environments/environment';
 import { ApiErrorResponse } from '../../../core/models/api.model';
+import { AuthStateService } from '../../../core/services/auth-state.service';
 import { ToastService } from '../../../core/services/toast.service';
 import {
+  BulkDeleteMessagesResponse,
   Conversation,
   DeleteMessageScope,
+  ForwardMessagesResponse,
   Message,
   MessageDeletedEventPayload
 } from '../models/chat.model';
@@ -24,6 +27,7 @@ export class ChatApiService {
   constructor(
     private readonly http: HttpClient,
     private readonly chatState: ChatStateService,
+    private readonly authState: AuthStateService,
     private readonly toast: ToastService
   ) {}
 
@@ -185,6 +189,66 @@ export class ChatApiService {
       );
   }
 
+  bulkDeleteMessages(
+    conversationId: string,
+    messageIds: string[],
+    scope: DeleteMessageScope
+  ): Observable<BulkDeleteMessagesResponse> {
+    this.chatState.setMutatingMessage(true);
+
+    return this.http
+      .post<BulkDeleteMessagesResponse>(
+        `${this.apiBase}/${conversationId}/messages/bulk-delete`,
+        { messageIds, scope }
+      )
+      .pipe(
+        tap((res) => {
+          if (res.scope === 'everyone' && res.messages) {
+            this.chatState.markMessagesDeletedForEveryone(conversationId, res.messages);
+            this.toast.info('Selected messages deleted for everyone.');
+          } else {
+            this.chatState.removeMessagesForMe(conversationId, res.messageIds, res.lastMessage);
+            this.toast.info('Selected messages deleted for you.');
+          }
+        }),
+        catchError((err: unknown) => {
+          const message = this.extractError(err, 'Failed to delete selected messages.');
+          this.toast.error(message);
+          return throwError(() => new Error(message));
+        }),
+        finalize(() => this.chatState.setMutatingMessage(false))
+      );
+  }
+
+  forwardMessages(
+    messageIds: string[],
+    targetUserIds: string[]
+  ): Observable<ForwardMessagesResponse> {
+    this.chatState.setMutatingMessage(true);
+
+    return this.http
+      .post<ForwardMessagesResponse>(`${this.apiBase}/forward`, {
+        messageIds,
+        targetUserIds
+      })
+      .pipe(
+        tap((res) => {
+          for (const conv of res.conversations) {
+            this.chatState.upsertConversation(conv);
+          }
+          this.toast.success(
+            `Forwarded ${res.forwardedCount} message${res.forwardedCount > 1 ? 's' : ''}.`
+          );
+        }),
+        catchError((err: unknown) => {
+          const message = this.extractError(err, 'Failed to forward messages.');
+          this.toast.error(message);
+          return throwError(() => new Error(message));
+        }),
+        finalize(() => this.chatState.setMutatingMessage(false))
+      );
+  }
+
   deleteConversation(conversationId: string): Observable<void> {
     this.chatState.setError(null);
 
@@ -205,7 +269,7 @@ export class ChatApiService {
   }
 
   markAsRead(conversationId: string): Observable<void> {
-    this.chatState.markConversationRead(conversationId);
+    this.chatState.markConversationRead(conversationId, this.authState.currentUserId());
 
     return this.http.patch<void>(`${this.apiBase}/${conversationId}/read`, {}).pipe(
       catchError(() => of(void 0))

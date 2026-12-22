@@ -27,10 +27,18 @@ interface EditMessageForm {
 export class MessageBubble implements OnChanges {
   @Input({ required: true }) message!: Message;
   @Input() isOwn = false;
+  @Input() recipientOnline = false;
   @Input() showSenderName = false;
   @Input() editing = false;
   @Input() savingEdit = false;
+  @Input() menuOpen = false;
+  @Input() selectionMode = false;
+  @Input() selected = false;
 
+  @Output() menuToggled = new EventEmitter<void>();
+  @Output() menuClosed = new EventEmitter<void>();
+  @Output() selectRequested = new EventEmitter<void>();
+  @Output() selectionToggled = new EventEmitter<void>();
   @Output() editStarted = new EventEmitter<void>();
   @Output() editSaved = new EventEmitter<string>();
   @Output() editCancelled = new EventEmitter<void>();
@@ -69,6 +77,32 @@ export class MessageBubble implements OnChanges {
     return this.savingEdit || this.editForm.invalid || trimmed === this.message.content;
   }
 
+  toggleMenu(event: MouseEvent): void {
+    event.stopPropagation();
+    this.menuToggled.emit();
+  }
+
+  onRowClick(): void {
+    if (this.selectionMode) {
+      this.selectionToggled.emit();
+    }
+  }
+
+  onSelectOption(): void {
+    this.menuClosed.emit();
+    this.selectRequested.emit();
+  }
+
+  onSelectEdit(): void {
+    this.menuClosed.emit();
+    this.editStarted.emit();
+  }
+
+  onSelectDelete(scope: DeleteMessageScope): void {
+    this.menuClosed.emit();
+    this.deleteRequested.emit(scope);
+  }
+
   formatFileSize(bytes: number): string {
     if (bytes < 1024) {
       return `${bytes} B`;
@@ -81,6 +115,7 @@ export class MessageBubble implements OnChanges {
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['editing'] && this.editing) {
+      this.menuClosed.emit();
       this.editForm.reset({ content: this.message.content });
     }
   }

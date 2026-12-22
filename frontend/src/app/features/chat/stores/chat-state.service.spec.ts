@@ -125,4 +125,33 @@ describe('ChatStateService', () => {
     expect(chatState.conversations().length).toBe(0);
     expect(chatState.activeConversationId()).toBeNull();
   });
+
+  it('does not mark own sent messages as read when current user opens conversation', () => {
+    const ownSent: Message = {
+      id: 'm6',
+      conversationId: 'c1',
+      sender: 'u1',
+      content: 'Hi Bob',
+      read: false,
+      createdAt: '2026-01-01T10:10:00.000Z'
+    };
+    const fromBob: Message = {
+      id: 'm7',
+      conversationId: 'c1',
+      sender: 'u2',
+      content: 'Hi Alice',
+      read: false,
+      createdAt: '2026-01-01T10:11:00.000Z'
+    };
+
+    chatState.setMessages('c1', [ownSent, fromBob]);
+    chatState.setActiveConversation('c1');
+
+    chatState.markConversationRead('c1', 'u1');
+    expect(chatState.activeMessages()[0].read).toBe(false);
+    expect(chatState.activeMessages()[1].read).toBe(true);
+
+    chatState.markConversationRead('c1', 'u2');
+    expect(chatState.activeMessages()[0].read).toBe(true);
+  });
 });

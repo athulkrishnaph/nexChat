@@ -231,9 +231,55 @@ export class ChatStateService {
       conversationId,
       deletedForEveryone: true,
       edited: false,
+      forwarded: false,
       attachments: [],
       content: 'This message was deleted'
     });
+  }
+
+  removeMessagesForMe(
+    conversationId: string,
+    messageIds: string[],
+    nextLastMessage?: Message | null
+  ): void {
+    const idSet = new Set(messageIds);
+    let fallbackLastMessage: Message | null = nextLastMessage ?? null;
+
+    this.messagesByConversationSignal.update((map) => {
+      const existing = map[conversationId];
+      if (!existing) {
+        return map;
+      }
+      const filtered = existing.filter((msg) => !idSet.has(msg.id));
+      if (nextLastMessage === undefined) {
+        fallbackLastMessage = filtered.length > 0 ? filtered[filtered.length - 1] : null;
+      }
+      return {
+        ...map,
+        [conversationId]: filtered
+      };
+    });
+
+    this.conversationsSignal.update((list) =>
+      list.map((conv) => {
+        if (conv.id !== conversationId || !conv.lastMessage || !idSet.has(conv.lastMessage.id)) {
+          return conv;
+        }
+        return {
+          ...conv,
+          lastMessage: fallbackLastMessage
+        };
+      })
+    );
+  }
+
+  markMessagesDeletedForEveryone(
+    conversationId: string,
+    updatedMessages: Message[]
+  ): void {
+    for (const msg of updatedMessages) {
+      this.markMessageDeletedForEveryone(conversationId, msg.id, msg);
+    }
   }
 
   removeConversation(conversationId: string): void {
@@ -292,10 +338,26 @@ export class ChatStateService {
     }
   }
 
+  updateParticipantActivityPreference(userId: string, showActivityStatus: boolean): void {
+    this.conversationsSignal.update((list) =>
+      list.map((conv) => ({
+        ...conv,
+        participants: conv.participants.map((p) =>
+          p.id === userId ? { ...p, showActivityStatus } : p
+        )
+      }))
+    );
+  }
+
   markConversationRead(conversationId: string, readerId?: string): void {
     const currentUserId = this.authState.currentUserId();
     if (!readerId || readerId === currentUserId) {
       this.clearUnreadCount(conversationId);
+    }
+
+    const effectiveReaderId = readerId || currentUserId;
+    if (!effectiveReaderId) {
+      return;
     }
 
     this.messagesByConversationSignal.update((map) => {
@@ -307,8 +369,7 @@ export class ChatStateService {
         ...map,
         [conversationId]: messages.map((msg) => {
           const senderId = this.getSenderId(msg);
-          const shouldMarkRead = !readerId || senderId !== readerId;
-          return shouldMarkRead ? { ...msg, read: true } : msg;
+          return senderId !== effectiveReaderId ? { ...msg, read: true } : msg;
         })
       };
     });

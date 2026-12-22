@@ -40,6 +40,9 @@ export const updateProfile = async (userId: string, input: UpdateProfileInput) =
   if (input.avatar !== undefined) {
     updateFields.avatar = input.avatar || undefined;
   }
+  if (input.showActivityStatus !== undefined) {
+    updateFields.showActivityStatus = input.showActivityStatus;
+  }
   if (input.status !== undefined) {
     updateFields.status = input.status;
   }
