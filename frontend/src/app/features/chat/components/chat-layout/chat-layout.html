@@ -1,0 +1,46 @@
+<div class="chat-shell container-fluid px-0">
+  @if (error(); as errorMessage) {
+    <div class="alert alert-warning rounded-0 mb-0 py-2 px-3 small d-flex align-items-center justify-content-between" role="alert">
+      <span>
+        <i class="fa-solid fa-triangle-exclamation me-2" aria-hidden="true"></i>
+        {{ errorMessage }}
+      </span>
+    </div>
+  }
+
+  <div class="row g-0 h-100">
+    <div
+      class="col-12 col-md-4 col-lg-3 h-100"
+      [class.d-none]="mobileShowChat()"
+      [class.d-md-block]="true"
+    >
+      <app-conversation-list
+        [activeConversationId]="activeConversationId()"
+        (conversationSelected)="onSelectConversation($event)"
+        (conversationDeleteRequested)="onRequestDeleteConversation($event)"
+      />
+    </div>
+
+    <div
+      class="col-12 col-md-8 col-lg-9 h-100"
+      [class.d-none]="!mobileShowChat()"
+      [class.d-md-block]="true"
+    >
+      <app-chat-window
+        (backToList)="onBackToList()"
+        (conversationDeleteRequested)="onRequestDeleteConversation($event)"
+      />
+    </div>
+  </div>
+</div>
+
+<app-confirmation-dialog
+  [open]="!!pendingDeleteConversation()"
+  title="Delete Conversation"
+  [message]="'Delete your conversation with ' + deleteConversationName + '? All messages in this chat will be deleted, while user accounts stay intact.'"
+  confirmLabel="Delete Conversation"
+  confirmVariant="danger"
+  [loading]="deletingConversation()"
+  (confirmed)="onConfirmDeleteConversation()"
+  (cancelled)="onCancelDeleteConversation()"
+/>

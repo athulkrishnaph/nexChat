@@ -1,0 +1,43 @@
+<div class="toast-stack position-fixed top-0 end-0 p-3 d-flex flex-column gap-2" aria-live="polite">
+  @for (toast of toasts(); track toast.id) {
+    <div
+      class="toast show border-0 shadow-sm rounded-3 overflow-hidden"
+      role="alert"
+      [class.border-start]="true"
+      [class.border-4]="true"
+      [class.border-success]="toast.type === 'success'"
+      [class.border-danger]="toast.type === 'error'"
+      [class.border-warning]="toast.type === 'warning'"
+      [class.border-info]="toast.type === 'info'"
+    >
+      <div class="toast-body d-flex align-items-start gap-2 bg-white">
+        @switch (toast.type) {
+          @case ('success') {
+            <i class="fa-solid fa-circle-check text-success mt-1" aria-hidden="true"></i>
+          }
+          @case ('error') {
+            <i class="fa-solid fa-circle-xmark text-danger mt-1" aria-hidden="true"></i>
+          }
+          @case ('warning') {
+            <i class="fa-solid fa-triangle-exclamation text-warning mt-1" aria-hidden="true"></i>
+          }
+          @default {
+            <i class="fa-solid fa-circle-info text-primary mt-1" aria-hidden="true"></i>
+          }
+        }
+        <div class="flex-grow-1">
+          @if (toast.title) {
+            <div class="fw-semibold small text-dark">{{ toast.title }}</div>
+          }
+          <div class="small text-muted">{{ toast.message }}</div>
+        </div>
+        <button
+          type="button"
+          class="btn-close btn-sm"
+          aria-label="Close"
+          (click)="dismiss(toast.id)"
+        ></button>
+      </div>
+    </div>
+  }
+</div>

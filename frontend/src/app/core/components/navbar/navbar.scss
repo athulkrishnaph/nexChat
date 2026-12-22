@@ -1,0 +1,20 @@
+.nex-navbar {
+  height: var(--nex-navbar-height);
+}
+
+.nav-link {
+  color: var(--nex-text-muted);
+  font-size: 0.9rem;
+  font-weight: 500;
+  transition: background-color 0.14s ease, color 0.14s ease;
+
+  &:hover {
+    background-color: var(--nex-surface-muted);
+    color: var(--nex-text-main);
+  }
+
+  &.active {
+    background-color: var(--nex-primary-soft);
+    color: var(--nex-primary);
+  }
+}

@@ -1,0 +1,20 @@
+<app-modal [open]="open" [title]="title" size="sm" (closed)="cancelled.emit()">
+  <p class="text-muted mb-0">{{ message }}</p>
+
+  <div modal-footer class="d-flex justify-content-end gap-2 w-100">
+    <app-button
+      [label]="cancelLabel"
+      variant="light"
+      size="sm"
+      [disabled]="loading"
+      (clicked)="cancelled.emit()"
+    />
+    <app-button
+      [label]="confirmLabel"
+      [variant]="confirmVariant"
+      size="sm"
+      [loading]="loading"
+      (clicked)="confirmed.emit()"
+    />
+  </div>
+</app-modal>

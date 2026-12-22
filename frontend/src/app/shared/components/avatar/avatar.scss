@@ -1,0 +1,30 @@
+.avatar-sm {
+  width: 32px;
+  height: 32px;
+  font-size: 0.75rem;
+}
+
+.avatar-md {
+  width: 42px;
+  height: 42px;
+  font-size: 0.875rem;
+}
+
+.avatar-lg {
+  width: 56px;
+  height: 56px;
+  font-size: 1.125rem;
+}
+
+.avatar-xl {
+  width: 84px;
+  height: 84px;
+  font-size: 1.625rem;
+}
+
+.avatar-status-badge {
+  right: 14.6%;
+  bottom: 14.6%;
+  transform: translate(50%, 50%);
+  line-height: 0;
+}

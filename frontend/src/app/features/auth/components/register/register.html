@@ -1,0 +1,81 @@
+<div class="auth-page d-flex align-items-center justify-content-center min-vh-100 px-3 py-5">
+  <div class="auth-card card border-0 shadow-sm rounded-4 w-100">
+    <div class="card-body p-4 p-md-5">
+      <div class="text-center mb-4">
+        <div class="brand-badge mx-auto mb-3 d-flex align-items-center justify-content-center rounded-4">
+          <i class="fa-solid fa-user-plus" aria-hidden="true"></i>
+        </div>
+        <h2 class="h4 fw-bold text-dark mb-1">Create your nexChat account</h2>
+        <p class="text-muted small mb-0">Start messaging teammates and friends in seconds</p>
+      </div>
+
+      @if (error(); as errorMessage) {
+        <div class="alert alert-danger d-flex align-items-center gap-2 py-2 small" role="alert">
+          <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+          <span>{{ errorMessage }}</span>
+        </div>
+      }
+
+      <form [formGroup]="registerForm" (ngSubmit)="onSubmit()" novalidate>
+        <app-input
+          [control]="registerForm.controls.name"
+          label="Full Name"
+          fieldName="Full Name"
+          type="text"
+          placeholder="Jane Doe"
+          icon="fa-regular fa-user"
+          autocomplete="name"
+        />
+
+        <app-input
+          [control]="registerForm.controls.email"
+          label="Email Address"
+          fieldName="Email"
+          type="email"
+          placeholder="you@example.com"
+          icon="fa-regular fa-envelope"
+          autocomplete="email"
+        />
+
+        <app-input
+          [control]="registerForm.controls.password"
+          label="Password"
+          fieldName="Password"
+          type="password"
+          placeholder="Minimum 6 characters"
+          icon="fa-solid fa-lock"
+          autocomplete="new-password"
+        />
+
+        <app-input
+          [control]="registerForm.controls.confirmPassword"
+          label="Confirm Password"
+          fieldName="Confirm Password"
+          type="password"
+          placeholder="Re-enter your password"
+          icon="fa-solid fa-shield-halved"
+          autocomplete="new-password"
+        />
+
+        <div class="mt-4">
+          <app-button
+            type="submit"
+            label="Create Account"
+            icon="fa-solid fa-user-check"
+            [loading]="loading()"
+            [disabled]="registerForm.invalid"
+            [fullWidth]="true"
+            size="lg"
+          />
+        </div>
+      </form>
+
+      <div class="text-center mt-4 pt-3 border-top">
+        <span class="text-muted small">Already have an account?</span>
+        <a routerLink="/auth/login" class="small fw-semibold text-decoration-none ms-1">
+          Sign in
+        </a>
+      </div>
+    </div>
+  </div>
+</div>

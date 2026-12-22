@@ -1,0 +1,50 @@
+@use 'variables' as *;
+
+:root {
+  --bs-primary: #{$color-primary};
+  --bs-primary-rgb: 79, 70, 229;
+  --nex-primary: #{$color-primary};
+  --nex-primary-hover: #{$color-primary-hover};
+  --nex-primary-soft: #{$color-primary-soft};
+  --nex-surface: #{$color-surface};
+  --nex-surface-muted: #{$color-surface-muted};
+  --nex-border: #{$color-border};
+  --nex-text-main: #{$color-text-main};
+  --nex-text-muted: #{$color-text-muted};
+  --nex-navbar-height: #{$navbar-height};
+}
+
+html,
+body {
+  height: 100%;
+  background-color: var(--nex-surface-muted);
+  color: var(--nex-text-main);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.btn-primary {
+  --bs-btn-bg: #{$color-primary};
+  --bs-btn-border-color: #{$color-primary};
+  --bs-btn-hover-bg: #{$color-primary-hover};
+  --bs-btn-hover-border-color: #{$color-primary-hover};
+  --bs-btn-active-bg: #{$color-primary-hover};
+  --bs-btn-active-border-color: #{$color-primary-hover};
+}
+
+.text-primary {
+  color: $color-primary !important;
+}
+
+.bg-primary-soft {
+  background-color: $color-primary-soft;
+  color: $color-primary;
+}
+
+.cursor-pointer {
+  cursor: pointer;
+}
+
+.min-w-0 {
+  min-width: 0 !important;
+}

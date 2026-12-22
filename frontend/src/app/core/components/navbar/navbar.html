@@ -1,0 +1,84 @@
+@if (isAuthenticated()) {
+  <nav class="nex-navbar navbar navbar-expand bg-white border-bottom px-3 px-md-4">
+    <div class="container-fluid px-0 d-flex align-items-center justify-content-between">
+      <div class="d-flex align-items-center gap-3 gap-md-4">
+        <a routerLink="/chat" class="navbar-brand fw-bold text-primary d-flex align-items-center gap-2 mb-0">
+          <i class="fa-solid fa-comments" aria-hidden="true"></i>
+          <span>nexChat</span>
+        </a>
+
+        <div class="navbar-nav flex-row gap-1 gap-md-2">
+          <a
+            routerLink="/chat"
+            routerLinkActive="active"
+            class="nav-link rounded-3 px-2 px-md-3 py-1 d-flex align-items-center gap-2"
+          >
+            <i class="fa-regular fa-comment-dots" aria-hidden="true"></i>
+            <span class="d-none d-sm-inline">Chat</span>
+            @if (totalUnreadCount() > 0) {
+              <span class="badge rounded-pill bg-primary">{{ totalUnreadCount() }}</span>
+            }
+          </a>
+
+          <a
+            routerLink="/users"
+            [routerLinkActiveOptions]="{ exact: true }"
+            routerLinkActive="active"
+            class="nav-link rounded-3 px-2 px-md-3 py-1 d-flex align-items-center gap-2"
+          >
+            <i class="fa-solid fa-user-group" aria-hidden="true"></i>
+            <span class="d-none d-sm-inline">People</span>
+          </a>
+
+          <!-- <a
+            routerLink="/users/profile"
+            routerLinkActive="active"
+            class="nav-link rounded-3 px-2 px-md-3 py-1 d-flex align-items-center gap-2"
+          >
+            <i class="fa-regular fa-circle-user" aria-hidden="true"></i>
+            <span class="d-none d-sm-inline">Profile</span>
+          </a> -->
+        </div>
+      </div>
+
+      <div class="d-flex align-items-center gap-2 gap-md-3">
+        @if (currentUser(); as user) {
+          <a
+            routerLink="/users/profile"
+            class="d-flex align-items-center gap-2 text-decoration-none text-dark"
+          >
+            <app-avatar
+              [name]="user.name"
+              [src]="user.avatar"
+              [status]="socketConnected() ? 'online' : user.status"
+              [showStatus]="true"
+              size="sm"
+            />
+            <span class="d-none d-lg-inline small fw-semibold">{{ user.name }}</span>
+          </a>
+        }
+
+        <button
+          type="button"
+          class="btn btn-light btn-sm d-flex align-items-center gap-2"
+          title="Sign out"
+          (click)="requestLogout()"
+        >
+          <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
+          <span class="d-none d-md-inline">Logout</span>
+        </button>
+      </div>
+    </div>
+  </nav>
+
+  <app-confirmation-dialog
+    [open]="showLogoutConfirm()"
+    title="Sign Out"
+    message="Are you sure you want to sign out of nexChat?"
+    confirmLabel="Sign Out"
+    confirmVariant="danger"
+    [loading]="loggingOut()"
+    (confirmed)="confirmLogout()"
+    (cancelled)="cancelLogout()"
+  />
+}

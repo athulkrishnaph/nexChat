@@ -1,0 +1,13 @@
+<div
+  class="loader-wrapper d-flex align-items-center justify-content-center gap-2"
+  [class.flex-column]="!inline"
+  [class.py-4]="!inline"
+  role="status"
+>
+  <div class="spinner-border text-primary" [class]="spinnerClass" [class.loader-lg]="size === 'lg'">
+    <span class="visually-hidden">{{ message }}</span>
+  </div>
+  @if (message) {
+    <span class="text-muted small fw-medium">{{ message }}</span>
+  }
+</div>

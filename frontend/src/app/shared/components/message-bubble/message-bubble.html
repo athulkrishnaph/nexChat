@@ -1,0 +1,121 @@
+<div
+  class="message-row d-flex align-items-end gap-2 mb-2"
+  [class.justify-content-end]="isOwn"
+  [class.justify-content-start]="!isOwn"
+>
+  @if (isOwn && !editing) {
+    <div class="message-actions d-flex align-items-center gap-1">
+      @if (canEdit) {
+        <button
+          type="button"
+          class="action-btn btn btn-light btn-sm"
+          title="Edit message"
+          aria-label="Edit message"
+          (click)="editStarted.emit()"
+        >
+          <i class="fa-regular fa-pen-to-square" aria-hidden="true"></i>
+        </button>
+      }
+      <button
+        type="button"
+        class="action-btn btn btn-light btn-sm"
+        title="Delete for me"
+        aria-label="Delete for me"
+        (click)="deleteRequested.emit('me')"
+      >
+        <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
+      </button>
+      @if (canDeleteForEveryone) {
+        <button
+          type="button"
+          class="action-btn btn btn-light btn-sm text-danger"
+          title="Delete for everyone"
+          aria-label="Delete for everyone"
+          (click)="deleteRequested.emit('everyone')"
+        >
+          <i class="fa-solid fa-ban" aria-hidden="true"></i>
+        </button>
+      }
+    </div>
+  }
+
+  <div
+    class="message-bubble px-3 py-2 rounded-4 shadow-sm"
+    [class.bubble-own]="isOwn"
+    [class.bubble-other]="!isOwn"
+    [class.bubble-deleted]="message.deletedForEveryone"
+    [class.bubble-editing]="editing"
+  >
+    @if (showSenderName && !isOwn) {
+      <div class="sender-name fw-semibold small mb-1">{{ senderName }}</div>
+    }
+
+    @if (editing) {
+      <form [formGroup]="editForm" (ngSubmit)="submitEdit()" novalidate>
+        <textarea
+          rows="2"
+          class="form-control form-control-sm edit-textarea mb-1"
+          formControlName="content"
+          (keydown)="onEditKeyDown($event)"
+        ></textarea>
+        <app-validation-message [control]="editForm.controls.content" fieldName="Message" />
+        <div class="d-flex justify-content-end gap-1 mt-2">
+          <app-button
+            label="Cancel"
+            variant="light"
+            size="sm"
+            [disabled]="savingEdit"
+            (clicked)="editCancelled.emit()"
+          />
+          <app-button
+            type="submit"
+            label="Save"
+            variant="secondary"
+            size="sm"
+            [loading]="savingEdit"
+            [disabled]="isSaveDisabled"
+          />
+        </div>
+      </form>
+    } @else {
+      @if (message.deletedForEveryone) {
+        <div class="deleted-text fst-italic small d-flex align-items-center gap-1">
+          <i class="fa-solid fa-ban" aria-hidden="true"></i>
+          <span>This message was deleted</span>
+        </div>
+      } @else {
+        <div class="message-text text-break">{{ message.content }}</div>
+      }
+
+      <div class="message-meta d-flex align-items-center justify-content-end gap-1 mt-1">
+        @if (message.edited && !message.deletedForEveryone) {
+          <span class="meta-edited fst-italic">edited</span>
+        }
+        <span class="meta-time">{{ message.createdAt | relativeTime: 'full' }}</span>
+        @if (isOwn) {
+          @if (message.pending) {
+            <i class="fa-regular fa-clock meta-icon" title="Sending" aria-hidden="true"></i>
+          } @else if (message.read) {
+            <i class="fa-solid fa-check-double meta-icon text-read" title="Read" aria-hidden="true"></i>
+          } @else {
+            <i class="fa-solid fa-check meta-icon" title="Sent" aria-hidden="true"></i>
+          }
+        }
+      </div>
+    }
+  </div>
+
+  @if (!isOwn && !editing) {
+    <div class="message-actions d-flex align-items-center gap-1">
+      <button
+        type="button"
+        class="action-btn btn btn-light btn-sm"
+        title="Delete for me"
+        aria-label="Delete for me"
+        (click)="deleteRequested.emit('me')"
+      >
+        <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
+      </button>
+    </div>
+  }
+</div>

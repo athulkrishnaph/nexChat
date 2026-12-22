@@ -1,0 +1,80 @@
+.message-row {
+  .message-actions {
+    opacity: 0.35;
+    transition: opacity 0.15s ease;
+  }
+
+  &:hover .message-actions,
+  &:focus-within .message-actions {
+    opacity: 1;
+  }
+}
+
+.action-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-size: 0.75rem;
+  color: var(--nex-text-muted);
+}
+
+.message-bubble {
+  max-width: min(75%, 520px);
+  line-height: 1.45;
+  font-size: 0.9375rem;
+}
+
+.bubble-editing {
+  min-width: 260px;
+}
+
+.bubble-own {
+  background-color: var(--nex-primary);
+  color: #ffffff;
+  border-bottom-right-radius: 0.35rem !important;
+
+  .meta-time,
+  .meta-edited,
+  .meta-icon,
+  .deleted-text {
+    color: rgba(255, 255, 255, 0.78);
+  }
+
+  .text-read {
+    color: #93c5fd;
+  }
+}
+
+.bubble-other {
+  background-color: #ffffff;
+  color: var(--nex-text-main);
+  border: 1px solid var(--nex-border);
+  border-bottom-left-radius: 0.35rem !important;
+
+  .sender-name {
+    color: var(--nex-primary);
+    font-size: 0.75rem;
+  }
+
+  .meta-time,
+  .meta-edited,
+  .deleted-text {
+    color: var(--nex-text-muted);
+  }
+}
+
+.edit-textarea {
+  resize: none;
+}
+
+.message-text {
+  white-space: pre-wrap;
+}
+
+.message-meta {
+  font-size: 0.7rem;
+}

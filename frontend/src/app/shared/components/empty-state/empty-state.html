@@ -1,0 +1,18 @@
+<div class="empty-state text-center py-5 px-3">
+  <div class="empty-state-icon mx-auto mb-3 d-flex align-items-center justify-content-center rounded-circle">
+    <i [class]="icon" aria-hidden="true"></i>
+  </div>
+  <h5 class="fw-semibold text-dark mb-1">{{ title }}</h5>
+  @if (description) {
+    <p class="text-muted small mx-auto mb-3 empty-state-description">{{ description }}</p>
+  }
+  @if (actionLabel) {
+    <app-button
+      [label]="actionLabel"
+      [icon]="actionIcon"
+      variant="primary"
+      size="sm"
+      (clicked)="actionClick.emit()"
+    />
+  }
+</div>

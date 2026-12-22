@@ -1,0 +1,25 @@
+.search-box {
+  width: 100%;
+  max-width: 340px;
+
+  ::ng-deep app-input .mb-3 {
+    margin-bottom: 0 !important;
+  }
+}
+
+.user-card {
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+
+  &:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08) !important;
+  }
+}
+
+.user-bio {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 2.5rem;
+}

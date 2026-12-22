@@ -1,0 +1,48 @@
+@use 'mixins' as *;
+
+.chat-window {
+  background-color: var(--nex-surface-muted);
+}
+
+.messages-viewport {
+  @include custom-scrollbar;
+}
+
+.live-dot {
+  font-size: 0.45rem;
+  vertical-align: middle;
+}
+
+.typing-dots {
+  display: inline-flex;
+  gap: 3px;
+
+  span {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background-color: var(--nex-primary);
+    animation: typing-bounce 1.2s infinite ease-in-out;
+
+    &:nth-child(2) {
+      animation-delay: 0.2s;
+    }
+
+    &:nth-child(3) {
+      animation-delay: 0.4s;
+    }
+  }
+}
+
+@keyframes typing-bounce {
+  0%,
+  80%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}

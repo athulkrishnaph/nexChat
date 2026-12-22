@@ -1,0 +1,28 @@
+<div class="avatar-container position-relative d-inline-flex flex-shrink-0">
+  @if (src) {
+    <img
+      [src]="src"
+      [alt]="name || 'User avatar'"
+      class="avatar-img rounded-circle object-fit-cover"
+      [class]="'avatar-' + size"
+    />
+  } @else {
+    <div
+      class="avatar-fallback rounded-circle d-flex align-items-center justify-content-center text-white fw-semibold"
+      [class]="'avatar-' + size"
+      [style.background-color]="backgroundColor"
+      [attr.aria-label]="name || 'User avatar'"
+    >
+      {{ initials }}
+    </div>
+  }
+
+  @if (showStatus && status) {
+    <span class="avatar-status-badge position-absolute">
+      <app-status-indicator
+        [status]="status"
+        [size]="size === 'sm' ? 'sm' : size === 'xl' ? 'lg' : 'md'"
+      />
+    </span>
+  }
+</div>

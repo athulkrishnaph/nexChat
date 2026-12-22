@@ -1,0 +1,12 @@
+.app-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 500;
+  border-radius: 0.625rem;
+  transition: transform 0.12s ease, box-shadow 0.15s ease;
+
+  &:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+}

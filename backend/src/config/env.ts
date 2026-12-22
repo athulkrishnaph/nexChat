@@ -1,0 +1,20 @@
+import dotenv from 'dotenv';
+
+dotenv.config();
+
+const requireEnv = (key: string, fallback?: string): string => {
+  const value = process.env[key] ?? fallback;
+  if (!value) {
+    throw new Error(`Missing required environment variable: ${key}`);
+  }
+  return value;
+};
+
+export const env = {
+  port: Number(process.env.PORT ?? 5001),
+  nodeEnv: process.env.NODE_ENV ?? 'development',
+  mongoUri: requireEnv('MONGO_URI', 'mongodb://127.0.0.1:27017/nexchat'),
+  jwtSecret: requireEnv('JWT_SECRET', 'nexchat-dev-secret-change-in-production'),
+  jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '7d',
+  clientUrl: process.env.CLIENT_URL ?? 'http://localhost:4200'
+};

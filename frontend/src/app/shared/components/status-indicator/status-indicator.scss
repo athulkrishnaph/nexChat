@@ -1,0 +1,35 @@
+@use 'variables' as *;
+
+.status-dot {
+  display: inline-block;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  flex-shrink: 0;
+
+  &.dot-sm {
+    width: 9px;
+    height: 9px;
+  }
+
+  &.dot-md {
+    width: 11px;
+    height: 11px;
+  }
+
+  &.dot-lg {
+    width: 14px;
+    height: 14px;
+  }
+
+  &.status-online {
+    background-color: $color-online;
+  }
+
+  &.status-away {
+    background-color: $color-away;
+  }
+
+  &.status-offline {
+    background-color: $color-offline;
+  }
+}

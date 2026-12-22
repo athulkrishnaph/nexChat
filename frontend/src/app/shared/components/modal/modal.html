@@ -1,0 +1,36 @@
+@if (open) {
+  <div class="modal-backdrop fade show" (click)="onBackdropClick()"></div>
+  <div
+    class="modal fade show d-block"
+    tabindex="-1"
+    role="dialog"
+    aria-modal="true"
+    (click)="onBackdropClick()"
+  >
+    <div
+      class="modal-dialog modal-dialog-centered"
+      [class]="dialogSizeClass"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="modal-content border-0 shadow-lg rounded-4">
+        @if (title) {
+          <div class="modal-header border-bottom-0 pb-2">
+            <h5 class="modal-title fw-semibold">{{ title }}</h5>
+            <button
+              type="button"
+              class="btn-close"
+              aria-label="Close"
+              (click)="closed.emit()"
+            ></button>
+          </div>
+        }
+        <div class="modal-body pt-2">
+          <ng-content />
+        </div>
+        <div class="modal-footer border-top-0 pt-0">
+          <ng-content select="[modal-footer]" />
+        </div>
+      </div>
+    </div>
+  </div>
+}

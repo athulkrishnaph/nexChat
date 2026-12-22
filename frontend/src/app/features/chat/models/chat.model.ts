@@ -1,0 +1,75 @@
+import { User } from '../../../core/models/user.model';
+
+export type DeleteMessageScope = 'me' | 'everyone';
+
+export interface Message {
+  id: string;
+  conversationId: string;
+  sender: User | string;
+  content: string;
+  read: boolean;
+  readBy?: string[];
+  edited?: boolean;
+  editedAt?: string;
+  deletedForEveryone?: boolean;
+  deletedAt?: string;
+  createdAt: string;
+  updatedAt?: string;
+  pending?: boolean;
+}
+
+export interface Conversation {
+  id: string;
+  participants: User[];
+  isGroup: boolean;
+  name?: string;
+  lastMessage?: Message | null;
+  unreadCount: number;
+  updatedAt: string;
+  createdAt?: string;
+}
+
+export interface CreateConversationPayload {
+  participantId?: string;
+  participantIds?: string[];
+  isGroup?: boolean;
+  name?: string;
+}
+
+export interface SendMessagePayload {
+  conversationId: string;
+  content: string;
+}
+
+export interface TypingEventPayload {
+  conversationId: string;
+  userId: string;
+  userName?: string;
+}
+
+export interface UserStatusEventPayload {
+  userId: string;
+  status: 'online' | 'offline' | 'away';
+  lastSeen?: string;
+}
+
+export interface ReadReceiptEventPayload {
+  conversationId: string;
+  readerId: string;
+}
+
+export interface MessageDeletedEventPayload {
+  conversationId: string;
+  messageId: string;
+  scope: DeleteMessageScope;
+  message?: Message;
+  lastMessage?: Message | null;
+}
+
+export interface UserDeletedEventPayload {
+  userId: string;
+}
+
+export interface ConversationDeletedEventPayload {
+  conversationId: string;
+}

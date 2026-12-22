@@ -1,0 +1,89 @@
+<div class="conversation-sidebar d-flex flex-column h-100 bg-white border-end">
+  <div class="p-3 border-bottom">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+      <h2 class="h6 fw-bold text-dark mb-0">Messages</h2>
+      <a routerLink="/users" class="text-decoration-none">
+        <app-button
+          label="New Chat"
+          icon="fa-solid fa-plus"
+          variant="outline-primary"
+          size="sm"
+        />
+      </a>
+    </div>
+
+    <form [formGroup]="searchForm" (ngSubmit)="$event.preventDefault()">
+      <app-input
+        [control]="searchForm.controls.query"
+        type="search"
+        placeholder="Search conversations..."
+        icon="fa-solid fa-magnifying-glass"
+        fieldName="Search"
+      />
+    </form>
+  </div>
+
+  <div class="conversation-scroll flex-grow-1 overflow-y-auto p-2">
+    @if (loading() && conversations().length === 0) {
+      <app-loader message="Loading chats..." />
+    } @else {
+      @for (conv of conversations(); track conv.id) {
+        <div
+          role="button"
+          tabindex="0"
+          class="conversation-item w-100 text-start rounded-3 p-2 mb-1 d-flex align-items-center gap-3 cursor-pointer"
+          [class.active]="conv.id === activeConversationId"
+          (click)="selectConversation(conv)"
+          (keydown.enter)="selectConversation(conv)"
+        >
+          <app-avatar
+            [name]="getTitle(conv)"
+            [src]="getOtherAvatar(conv)"
+            [status]="getOtherStatus(conv)"
+            [showStatus]="!conv.isGroup"
+            size="md"
+          />
+
+          <div class="min-w-0 flex-grow-1">
+            <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+              <span class="fw-semibold text-dark text-truncate small">
+                {{ getTitle(conv) }}
+              </span>
+              <span class="text-muted flex-shrink-0 time-label">
+                {{ (conv.lastMessage?.createdAt || conv.updatedAt) | relativeTime }}
+              </span>
+            </div>
+
+            <div class="d-flex align-items-center justify-content-between gap-2">
+              <span class="text-muted text-truncate small preview-label">
+                {{ conv.lastMessage?.content || 'No messages yet' }}
+              </span>
+              <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                @if (conv.unreadCount > 0) {
+                  <span class="badge rounded-pill bg-primary">
+                    {{ conv.unreadCount }}
+                  </span>
+                }
+                <button
+                  type="button"
+                  class="conv-delete-btn btn btn-sm btn-link text-danger p-1"
+                  title="Delete conversation"
+                  aria-label="Delete conversation"
+                  (click)="requestDeleteConversation($event, conv)"
+                >
+                  <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      } @empty {
+        <app-empty-state
+          icon="fa-regular fa-comment-dots"
+          title="No conversations"
+          description="Find someone in the People directory to start your first conversation."
+        />
+      }
+    }
+  </div>
+</div>

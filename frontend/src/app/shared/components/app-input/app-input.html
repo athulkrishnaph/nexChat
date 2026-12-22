@@ -1,0 +1,48 @@
+<div class="mb-3">
+  @if (label) {
+    <label [for]="inputId" class="form-label fw-medium small text-secondary mb-1">
+      {{ label }}
+    </label>
+  }
+
+  <div class="input-group app-input-group" [class.is-invalid-group]="isInvalid()">
+    @if (icon) {
+      <span class="input-group-text bg-white border-end-0 text-muted">
+        <i [class]="icon" aria-hidden="true"></i>
+      </span>
+    }
+
+    <input
+      [id]="inputId"
+      [type]="resolvedType"
+      [formControl]="control"
+      [placeholder]="placeholder"
+      [autocomplete]="autocomplete"
+      class="form-control"
+      [class.border-start-0]="!!icon"
+      [class.border-end-0]="type === 'password'"
+      [class.is-invalid]="isInvalid()"
+    />
+
+    @if (type === 'password') {
+      <button
+        type="button"
+        class="btn btn-outline-secondary border-start-0 toggle-password-btn"
+        (click)="togglePasswordVisibility()"
+        [attr.aria-label]="showPassword() ? 'Hide password' : 'Show password'"
+      >
+        <i [class]="showPassword() ? 'fa-regular fa-eye-slash' : 'fa-regular fa-eye'" aria-hidden="true"></i>
+      </button>
+    }
+  </div>
+
+  @if (hint && !isInvalid()) {
+    <div class="form-text small text-muted">{{ hint }}</div>
+  }
+
+  <app-validation-message
+    [control]="control"
+    [fieldName]="fieldName || label || 'This field'"
+    [customMessages]="customErrorMessages"
+  />
+</div>

@@ -1,0 +1,48 @@
+@use 'mixins' as *;
+
+.conversation-sidebar {
+  ::ng-deep app-input .mb-3 {
+    margin-bottom: 0 !important;
+  }
+}
+
+.conversation-scroll {
+  @include custom-scrollbar;
+}
+
+.conversation-item {
+  background: transparent;
+  transition: background-color 0.14s ease;
+
+  &:hover {
+    background-color: var(--nex-surface-muted);
+
+    .conv-delete-btn {
+      opacity: 1;
+    }
+  }
+
+  &.active {
+    background-color: var(--nex-primary-soft);
+  }
+}
+
+.conv-delete-btn {
+  opacity: 0.45;
+  font-size: 0.78rem;
+  line-height: 1;
+  transition: opacity 0.15s ease;
+
+  &:hover,
+  &:focus-visible {
+    opacity: 1;
+  }
+}
+
+.time-label {
+  font-size: 0.72rem;
+}
+
+.preview-label {
+  font-size: 0.8125rem;
+}

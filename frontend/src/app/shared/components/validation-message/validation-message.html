@@ -1,0 +1,6 @@
+@if (errorMessage(); as message) {
+  <div class="validation-error mt-1 small text-danger d-flex align-items-center gap-1" role="alert">
+    <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+    <span>{{ message }}</span>
+  </div>
+}

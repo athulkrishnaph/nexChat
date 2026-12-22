@@ -1,0 +1,14 @@
+<button
+  [type]="type"
+  [class]="buttonClasses"
+  [disabled]="disabled || loading"
+  (click)="onClick($event)"
+>
+  @if (loading) {
+    <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+  } @else if (icon) {
+    <i [class]="icon" class="me-2" aria-hidden="true"></i>
+  }
+  <span>{{ label }}</span>
+  <ng-content />
+</button>

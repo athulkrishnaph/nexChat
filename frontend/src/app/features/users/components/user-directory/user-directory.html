@@ -1,0 +1,136 @@
+<div class="container py-4">
+  <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3 mb-4">
+    <div>
+      <h1 class="h4 fw-bold text-dark mb-1">People Directory</h1>
+      <p class="text-muted small mb-0">
+        {{ onlineCount() }} online right now · Discover teammates and start chatting
+      </p>
+    </div>
+
+    <div class="search-box">
+      <form [formGroup]="searchForm" (ngSubmit)="$event.preventDefault()">
+        <app-input
+          [control]="searchForm.controls.query"
+          type="search"
+          placeholder="Search by name or email..."
+          icon="fa-solid fa-magnifying-glass"
+          fieldName="Search"
+        />
+      </form>
+    </div>
+  </div>
+
+  @if (error(); as errorMessage) {
+    <div class="alert alert-danger d-flex align-items-center justify-content-between gap-2" role="alert">
+      <span class="small">
+        <i class="fa-solid fa-circle-exclamation me-2" aria-hidden="true"></i>
+        {{ errorMessage }}
+      </span>
+      <app-button label="Retry" size="sm" variant="outline-secondary" (clicked)="loadUsers()" />
+    </div>
+  }
+
+  @if (loading() && users().length === 0) {
+    <app-loader message="Loading people..." size="lg" />
+  } @else {
+    <div class="row g-3">
+      @for (user of users(); track user.id) {
+        <div class="col-12 col-sm-6 col-lg-4">
+          <div class="card user-card h-100 border-0 shadow-sm rounded-4 overflow-hidden">
+            <div class="card-body d-flex flex-column p-3 p-md-4 min-w-0">
+              <div class="d-flex align-items-center gap-3 mb-3 min-w-0">
+                <app-avatar
+                  [name]="user.name"
+                  [src]="user.avatar"
+                  size="lg"
+                />
+                <div class="min-w-0 flex-grow-1">
+                  <h2 class="h6 fw-semibold text-dark text-truncate mb-0">{{ user.name }}</h2>
+                  <p class="text-muted small text-truncate mb-1" [title]="user.email">
+                    {{ user.email }}
+                  </p>
+                  <app-status-indicator [status]="user.status" [showLabel]="true" size="sm" />
+                </div>
+              </div>
+
+              <p class="text-muted small flex-grow-1 mb-3 user-bio">
+                {{ user.bio || 'No bio added yet.' }}
+              </p>
+
+              <div class="d-flex gap-2">
+                <app-button
+                  label="Message"
+                  icon="fa-regular fa-paper-plane"
+                  size="sm"
+                  class="flex-grow-1"
+                  [fullWidth]="true"
+                  [loading]="startingChatFor() === user.id"
+                  (clicked)="startChat(user)"
+                />
+                <app-button
+                  label="Profile"
+                  icon="fa-regular fa-id-card"
+                  variant="light"
+                  size="sm"
+                  (clicked)="openProfile(user)"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      } @empty {
+        <div class="col-12">
+          <app-empty-state
+            icon="fa-solid fa-user-group"
+            title="No users found"
+            description="No people match your search right now. Try clearing your filter or checking back later."
+            [actionLabel]="searchForm.controls.query.value ? 'Clear Search' : ''"
+            (actionClick)="clearSearch()"
+          />
+        </div>
+      }
+    </div>
+  }
+</div>
+
+<app-modal
+  [open]="!!selectedUser()"
+  [title]="selectedUser()?.name || 'User Profile'"
+  (closed)="closeProfile()"
+>
+  @if (selectedUser(); as user) {
+    <div class="text-center pb-2">
+      <div class="mb-3">
+        <app-avatar
+          [name]="user.name"
+          [src]="user.avatar"
+          size="xl"
+        />
+      </div>
+      <h5 class="fw-bold mb-1">{{ user.name }}</h5>
+      <p class="text-muted small mb-2 text-truncate px-3" [title]="user.email">{{ user.email }}</p>
+      <div class="d-flex align-items-center justify-content-center gap-2 mb-3">
+        <app-status-indicator [status]="user.status" [showLabel]="true" />
+        @if (user.status !== 'online' && user.lastSeen) {
+          <span class="text-muted small">· Last seen {{ user.lastSeen | relativeTime }}</span>
+        }
+      </div>
+      <div class="bg-light rounded-3 p-3 text-start small text-secondary">
+        {{ user.bio || 'This user has not added a bio yet.' }}
+      </div>
+    </div>
+  }
+
+  <div modal-footer class="w-100 d-flex justify-content-end gap-2">
+    @if (selectedUser(); as user) {
+      <app-button label="Close" variant="light" size="sm" (clicked)="closeProfile()" />
+      <app-button
+        label="Start Conversation"
+        icon="fa-regular fa-paper-plane"
+        size="sm"
+        [loading]="startingChatFor() === user.id"
+        (clicked)="startChat(user)"
+      />
+    }
+  </div>
+</app-modal>

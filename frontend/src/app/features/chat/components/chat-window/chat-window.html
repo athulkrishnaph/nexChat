@@ -1,0 +1,121 @@
+@if (activeConversation(); as conversation) {
+  <div class="chat-window d-flex flex-column h-100">
+    <div class="chat-header bg-white border-bottom px-3 py-2 d-flex align-items-center justify-content-between gap-2">
+      <div class="d-flex align-items-center gap-2 min-w-0">
+        <button
+          type="button"
+          class="btn btn-light btn-sm d-md-none"
+          aria-label="Back to conversations"
+          (click)="backToList.emit()"
+        >
+          <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
+        </button>
+
+        <app-avatar
+          [name]="getConversationTitle(conversation)"
+          [src]="getOtherParticipant(conversation)?.avatar"
+          size="md"
+        />
+
+        <div class="min-w-0">
+          <div class="fw-semibold text-dark text-truncate">
+            {{ getConversationTitle(conversation) }}
+          </div>
+          @if (!conversation.isGroup) {
+            <app-status-indicator
+              [status]="getOtherParticipant(conversation)?.status ?? 'offline'"
+              [showLabel]="true"
+              size="sm"
+            />
+          } @else {
+            <span class="small text-muted">{{ conversation.participants.length }} members</span>
+          }
+        </div>
+      </div>
+
+      <div class="d-flex align-items-center gap-2">
+        <span
+          class="badge rounded-pill small"
+          [class.bg-success-subtle]="socketConnected()"
+          [class.text-success]="socketConnected()"
+          [class.bg-warning-subtle]="!socketConnected()"
+          [class.text-warning]="!socketConnected()"
+        >
+          <i class="fa-solid fa-circle me-1 live-dot" aria-hidden="true"></i>
+          {{ socketConnected() ? 'Live' : 'Offline mode' }}
+        </span>
+
+        <button
+          type="button"
+          class="btn btn-light btn-sm text-danger"
+          title="Delete conversation"
+          aria-label="Delete conversation"
+          (click)="conversationDeleteRequested.emit(conversation)"
+        >
+          <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
+        </button>
+      </div>
+    </div>
+
+    <div #messagesViewport class="messages-viewport flex-grow-1 overflow-y-auto p-3 p-md-4">
+      @if (loadingMessages() && messages().length === 0) {
+        <app-loader message="Loading messages..." />
+      } @else {
+        @for (msg of messages(); track msg.id) {
+          <app-message-bubble
+            [message]="msg"
+            [isOwn]="isOwnMessage(msg)"
+            [showSenderName]="conversation.isGroup"
+            [editing]="editingMessageId() === msg.id"
+            [savingEdit]="mutatingMessage()"
+            (editStarted)="onStartEdit(msg)"
+            (editSaved)="onSaveEdit(msg, $event)"
+            (editCancelled)="onCancelEdit()"
+            (deleteRequested)="onRequestDelete(msg, $event)"
+          />
+        } @empty {
+          <app-empty-state
+            icon="fa-regular fa-paper-plane"
+            title="Start the conversation"
+            description="Send a friendly hello to break the ice."
+          />
+        }
+
+        @if (typingUsers().length > 0) {
+          <div class="typing-indicator d-inline-flex align-items-center gap-2 bg-white border rounded-pill px-3 py-1 small text-muted shadow-sm mt-2">
+            <span class="typing-dots">
+              <span></span><span></span><span></span>
+            </span>
+            <span>{{ typingUsers().join(', ') }} {{ typingUsers().length === 1 ? 'is' : 'are' }} typing...</span>
+          </div>
+        }
+      }
+    </div>
+
+    <app-message-input
+      [conversationId]="conversation.id"
+      [sending]="sendingMessage()"
+      (messageSubmitted)="onSendMessage($event)"
+      (typingChanged)="onTypingChanged($event)"
+    />
+  </div>
+
+  <app-confirmation-dialog
+    [open]="!!pendingDelete()"
+    [title]="deleteDialogTitle"
+    [message]="deleteDialogMessage"
+    [confirmLabel]="pendingDelete()?.scope === 'everyone' ? 'Delete for Everyone' : 'Delete for Me'"
+    confirmVariant="danger"
+    [loading]="mutatingMessage()"
+    (confirmed)="onConfirmDelete()"
+    (cancelled)="onCancelDelete()"
+  />
+} @else {
+  <div class="h-100 d-flex align-items-center justify-content-center p-4">
+    <app-empty-state
+      icon="fa-solid fa-comments"
+      title="Select a conversation"
+      description="Choose a chat from the sidebar or start a new conversation from the People directory."
+    />
+  </div>
+}

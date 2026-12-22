@@ -1,0 +1,14 @@
+<span class="status-indicator-wrapper d-inline-flex align-items-center gap-1" [title]="statusLabel">
+  <span
+    class="status-dot"
+    [class.status-online]="status === 'online'"
+    [class.status-away]="status === 'away'"
+    [class.status-offline]="status === 'offline'"
+    [class.dot-sm]="size === 'sm'"
+    [class.dot-md]="size === 'md'"
+    [class.dot-lg]="size === 'lg'"
+  ></span>
+  @if (showLabel) {
+    <span class="status-text small text-muted">{{ statusLabel }}</span>
+  }
+</span>

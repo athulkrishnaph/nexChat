@@ -1,0 +1,27 @@
+<form [formGroup]="messageForm" (ngSubmit)="onSubmit()" class="message-input-bar bg-white border-top p-3" novalidate>
+  <div class="d-flex align-items-end gap-2">
+    <div class="flex-grow-1">
+      <textarea
+        rows="1"
+        class="form-control message-textarea"
+        formControlName="content"
+        placeholder="Type a message... (Enter to send, Shift+Enter for new line)"
+        [attr.disabled]="disabled ? true : null"
+        (keydown)="onKeyDown($event)"
+      ></textarea>
+      <app-validation-message
+        [control]="messageForm.controls.content"
+        fieldName="Message"
+        [customMessages]="{ required: 'Please type a message before sending.' }"
+      />
+    </div>
+
+    <app-button
+      type="submit"
+      label="Send"
+      icon="fa-solid fa-paper-plane"
+      [loading]="sending"
+      [disabled]="disabled || messageForm.invalid"
+    />
+  </div>
+</form>
