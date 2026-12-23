@@ -142,7 +142,13 @@ export class ChatStateService {
 
     this.messagesByConversationSignal.update((map) => {
       const existing = map[convId] ?? [];
-      if (existing.some((m) => m.id === message.id)) {
+      if (
+        existing.some(
+          (m) =>
+            m.id === message.id ||
+            (Boolean(message.clientMessageId) && m.clientMessageId === message.clientMessageId)
+        )
+      ) {
         return map;
       }
       return {
@@ -434,7 +440,10 @@ export class ChatStateService {
   }
 
   getSenderId(message: Message): string {
-    return typeof message.sender === 'string' ? message.sender : message.sender.id;
+    if (message.senderId) {
+      return message.senderId;
+    }
+    return typeof message.sender === 'string' ? message.sender : message.sender?.id ?? '';
   }
 
   reset(): void {

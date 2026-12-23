@@ -1,14 +1,14 @@
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware';
-import { uploadChatMediaMiddleware } from '../../middleware/upload.middleware';
+import { messageRateLimiter } from '../../middleware/rate-limit.middleware';
+import { uploadEncryptedBlobMiddleware } from '../../middleware/upload.middleware';
 import { validateBody } from '../../middleware/validate.middleware';
 import * as chatController from './chat.controller';
 import {
   bulkDeleteMessagesSchema,
   createConversationSchema,
-  editMessageSchema,
-  forwardMessagesSchema,
-  sendMessageSchema
+  editEncryptedMessageSchema,
+  sendEncryptedMessageSchema
 } from './chat.validation';
 
 const router = Router();
@@ -17,23 +17,29 @@ router.use(requireAuth);
 
 router.get('/', chatController.getConversations);
 router.post('/', validateBody(createConversationSchema), chatController.createOrGetConversation);
-router.post('/forward', validateBody(forwardMessagesSchema), chatController.forwardMessages);
 router.delete('/:id', chatController.deleteConversation);
 router.get('/:id/messages', chatController.getMessages);
-router.post('/:id/messages', validateBody(sendMessageSchema), chatController.sendMessage);
+router.post(
+  '/:id/messages',
+  messageRateLimiter,
+  validateBody(sendEncryptedMessageSchema),
+  chatController.sendMessage
+);
 router.post(
   '/:id/messages/bulk-delete',
   validateBody(bulkDeleteMessagesSchema),
   chatController.bulkDeleteMessages
 );
 router.post(
-  '/:id/attachments',
-  uploadChatMediaMiddleware.array('files', 5),
-  chatController.sendAttachments
+  '/:id/encrypted-attachments',
+  messageRateLimiter,
+  uploadEncryptedBlobMiddleware.single('file'),
+  chatController.uploadEncryptedAttachment
 );
 router.patch(
   '/:id/messages/:messageId',
-  validateBody(editMessageSchema),
+  messageRateLimiter,
+  validateBody(editEncryptedMessageSchema),
   chatController.editMessage
 );
 router.delete('/:id/messages/:messageId', chatController.deleteMessage);

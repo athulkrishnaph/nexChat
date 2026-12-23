@@ -1,13 +1,16 @@
 import { Types } from 'mongoose';
-import {
-  CloudinaryResourceType,
-  uploadBufferToCloudinary
-} from '../../config/cloudinary';
+import { uploadBufferToCloudinary } from '../../config/cloudinary';
 import { ConversationModel, IConversation } from '../../models/conversation.model';
-import { AttachmentType, IAttachment, MessageModel } from '../../models/message.model';
+import { DeviceModel } from '../../models/device.model';
+import { IMessage, MessageModel } from '../../models/message.model';
 import { UserModel } from '../../models/user.model';
 import { ApiError } from '../../utils/api-error';
-import { CreateConversationInput } from './chat.validation';
+import { ensureActiveOwnDevice } from '../keys/keys.service';
+import {
+  CreateConversationInput,
+  EditEncryptedMessageInput,
+  SendEncryptedMessageInput
+} from './chat.validation';
 
 export type DeleteMessageScope = 'me' | 'everyone';
 
@@ -16,13 +19,17 @@ const populateConversation = async (conversation: IConversation) => {
     { path: 'participants', select: 'name email avatar bio status showActivityStatus lastSeen' },
     {
       path: 'lastMessage',
-      populate: { path: 'sender', select: 'name email avatar status showActivityStatus' }
+      populate: { path: 'senderId', select: 'name email avatar status showActivityStatus' }
     }
   ]);
   return conversation;
 };
 
 export const ensureConversationMember = async (conversationId: string, userId: string) => {
+  if (!Types.ObjectId.isValid(conversationId)) {
+    throw new ApiError(400, 'Invalid conversation ID.');
+  }
+
   const conversation = await ConversationModel.findById(conversationId);
   if (!conversation) {
     throw new ApiError(404, 'Conversation not found.');
@@ -36,18 +43,78 @@ export const ensureConversationMember = async (conversationId: string, userId: s
   return conversation;
 };
 
-const getLatestVisibleMessage = async (conversationId: Types.ObjectId, userObjectId: Types.ObjectId) => {
-  const msg = await MessageModel.findOne({
+const pickDeviceRepresentativeMessages = (
+  docs: IMessage[],
+  userId: string,
+  deviceId?: number
+): Record<string, unknown>[] => {
+  const byClientId = new Map<string, IMessage[]>();
+  const orderedKeys: string[] = [];
+
+  for (const doc of docs) {
+    const key = doc.clientMessageId || doc.id;
+    if (!byClientId.has(key)) {
+      byClientId.set(key, []);
+      orderedKeys.push(key);
+    }
+    byClientId.get(key)!.push(doc);
+  }
+
+  const result: Record<string, unknown>[] = [];
+  for (const key of orderedKeys) {
+    const group = byClientId.get(key)!;
+    // Prefer envelope addressed specifically to this (userId, deviceId)
+    let chosen =
+      deviceId !== undefined
+        ? group.find(
+            (m) => String(m.recipientId) === userId && m.recipientDeviceId === deviceId
+          )
+        : undefined;
+
+    if (!chosen && deviceId !== undefined) {
+      chosen = group.find(
+        (m) =>
+          String(m.senderId instanceof Types.ObjectId ? m.senderId : (m.senderId as { _id?: unknown })?._id ?? m.senderId) ===
+            userId && m.senderDeviceId === deviceId
+      );
+    }
+
+    if (!chosen) {
+      chosen =
+        group.find((m) => String(m.recipientId) === userId) ??
+        group[0];
+    }
+
+    result.push(chosen.toJSON() as Record<string, unknown>);
+  }
+
+  return result;
+};
+
+const getLatestVisibleMessage = async (
+  conversationId: Types.ObjectId,
+  userObjectId: Types.ObjectId,
+  userId: string,
+  deviceId?: number
+) => {
+  const recent = await MessageModel.find({
     conversationId,
     deletedFor: { $ne: userObjectId }
   })
     .sort({ createdAt: -1 })
-    .populate('sender', 'name email avatar status');
+    .limit(20)
+    .populate('senderId', 'name email avatar status');
 
-  return msg ? msg.toJSON() : null;
+  if (recent.length === 0) {
+    return null;
+  }
+
+  const latestClientId = recent[0].clientMessageId || recent[0].id;
+  const latestGroup = recent.filter((m) => (m.clientMessageId || m.id) === latestClientId);
+  return pickDeviceRepresentativeMessages(latestGroup, userId, deviceId)[0] ?? null;
 };
 
-export const getUserConversations = async (userId: string) => {
+export const getUserConversations = async (userId: string, deviceId?: number) => {
   const userObjectId = new Types.ObjectId(userId);
   const conversations = await ConversationModel.find({
     participants: userObjectId,
@@ -58,17 +125,18 @@ export const getUserConversations = async (userId: string) => {
       { path: 'participants', select: 'name email avatar bio status showActivityStatus lastSeen' },
       {
         path: 'lastMessage',
-        populate: { path: 'sender', select: 'name email avatar status showActivityStatus' }
+        populate: { path: 'senderId', select: 'name email avatar status showActivityStatus' }
       }
     ]);
 
   const convIds = conversations.map((c) => c._id);
 
+  // Count distinct logical messages (by clientMessageId) unread by userId
   const unreadAgg = await MessageModel.aggregate<{ _id: Types.ObjectId; count: number }>([
     {
       $match: {
         conversationId: { $in: convIds },
-        sender: { $ne: userObjectId },
+        senderId: { $ne: userObjectId },
         readBy: { $ne: userObjectId },
         deletedFor: { $ne: userObjectId },
         deletedForEveryone: { $ne: true }
@@ -76,7 +144,12 @@ export const getUserConversations = async (userId: string) => {
     },
     {
       $group: {
-        _id: '$conversationId',
+        _id: { conversationId: '$conversationId', clientMessageId: '$clientMessageId' }
+      }
+    },
+    {
+      $group: {
+        _id: '$_id.conversationId',
         count: { $sum: 1 }
       }
     }
@@ -87,13 +160,12 @@ export const getUserConversations = async (userId: string) => {
   return Promise.all(
     conversations.map(async (conv) => {
       const json = conv.toJSON() as Record<string, unknown>;
-      const rawLastMsg = conv.lastMessage as unknown as { deletedFor?: Types.ObjectId[] } | null;
-      const isLastHiddenForUser =
-        rawLastMsg?.deletedFor?.some((id) => String(id) === userId) ?? false;
-
-      if (isLastHiddenForUser) {
-        json.lastMessage = await getLatestVisibleMessage(conv._id as Types.ObjectId, userObjectId);
-      }
+      json.lastMessage = await getLatestVisibleMessage(
+        conv._id as Types.ObjectId,
+        userObjectId,
+        userId,
+        deviceId
+      );
 
       return {
         ...json,
@@ -105,7 +177,8 @@ export const getUserConversations = async (userId: string) => {
 
 export const createOrGetConversation = async (
   currentUserId: string,
-  input: CreateConversationInput
+  input: CreateConversationInput,
+  deviceId?: number
 ) => {
   if (input.isGroup && input.participantIds?.length) {
     const uniqueIds = Array.from(new Set([currentUserId, ...input.participantIds]));
@@ -151,158 +224,237 @@ export const createOrGetConversation = async (
   await populateConversation(conversation);
 
   const userObjectId = new Types.ObjectId(currentUserId);
-  const convJson = conversation.toJSON() as unknown as {
-    id: string;
-    lastMessage?: unknown;
-  };
-  const rawLastMsg = conversation.lastMessage as unknown as { deletedFor?: Types.ObjectId[] } | null;
-  if (rawLastMsg?.deletedFor?.some((id) => String(id) === currentUserId)) {
-    convJson.lastMessage = await getLatestVisibleMessage(
-      conversation._id as Types.ObjectId,
-      userObjectId
-    );
-  }
+  const convJson = conversation.toJSON() as Record<string, unknown>;
+  convJson.lastMessage = await getLatestVisibleMessage(
+    conversation._id as Types.ObjectId,
+    userObjectId,
+    currentUserId,
+    deviceId
+  );
 
-  const unreadCount = await MessageModel.countDocuments({
+  const unreadLogical = await MessageModel.distinct('clientMessageId', {
     conversationId: conversation._id,
-    sender: { $ne: userObjectId },
+    senderId: { $ne: userObjectId },
     readBy: { $ne: userObjectId },
     deletedFor: { $ne: userObjectId },
     deletedForEveryone: { $ne: true }
   });
 
-  return { ...convJson, id: conversation.id, unreadCount };
+  return { ...convJson, id: conversation.id, unreadCount: unreadLogical.length };
 };
 
-export const getMessages = async (conversationId: string, userId: string) => {
+export const getMessages = async (
+  conversationId: string,
+  userId: string,
+  deviceId?: number
+) => {
   await ensureConversationMember(conversationId, userId);
 
   const userObjectId = new Types.ObjectId(userId);
   const messages = await MessageModel.find({
-    conversationId,
+    conversationId: new Types.ObjectId(conversationId),
     deletedFor: { $ne: userObjectId }
   })
     .sort({ createdAt: 1 })
-    .populate('sender', 'name email avatar status');
+    .populate('senderId', 'name email avatar status');
 
-  return messages.map((msg) => msg.toJSON());
+  return pickDeviceRepresentativeMessages(messages, userId, deviceId);
 };
 
-export const createMessage = async (
+export const createEncryptedMessage = async (
   conversationId: string,
   senderId: string,
-  content: string,
-  attachments: IAttachment[] = [],
-  forwarded = false
+  input: SendEncryptedMessageInput
 ) => {
   const conversation = await ensureConversationMember(conversationId, senderId);
-  const trimmedContent = content.trim();
+  await ensureActiveOwnDevice(senderId, input.senderDeviceId);
 
-  if (!trimmedContent && attachments.length === 0) {
-    throw new ApiError(400, 'Message text or an attachment is required.');
+  await DeviceModel.updateOne(
+    { userId: new Types.ObjectId(senderId), deviceId: input.senderDeviceId },
+    { $set: { lastSeenAt: new Date() } }
+  );
+
+  const participantSet = new Set(conversation.participants.map(String));
+
+  // Verify every recipient belongs to the conversation and each target device is active
+  const targetDeviceChecks = await Promise.all(
+    input.envelopes.map(async (env) => {
+      if (!participantSet.has(env.recipientId)) {
+        throw new ApiError(
+          403,
+          `Recipient ${env.recipientId} is not a member of this conversation.`
+        );
+      }
+
+      const targetDevice = await DeviceModel.findOne({
+        userId: new Types.ObjectId(env.recipientId),
+        deviceId: env.recipientDeviceId,
+        status: 'active'
+      }).select('_id');
+
+      if (!targetDevice) {
+        throw new ApiError(
+          409,
+          `Target device ${env.recipientDeviceId} for recipient ${env.recipientId} is not active.`,
+          [
+            {
+              field: 'recipientDeviceId',
+              message: `STALE_DEVICE:${env.recipientId}:${env.recipientDeviceId}`
+            }
+          ]
+        );
+      }
+
+      return env;
+    })
+  );
+
+  // Deduplicate if client accidentally repeated a recipientDevice
+  const uniqueEnvelopes = new Map<string, (typeof targetDeviceChecks)[number]>();
+  for (const env of targetDeviceChecks) {
+    uniqueEnvelopes.set(`${env.recipientId}:${env.recipientDeviceId}`, env);
   }
 
-  const message = await MessageModel.create({
-    conversationId: conversation._id,
-    sender: new Types.ObjectId(senderId),
-    content: trimmedContent,
-    attachments,
-    forwarded,
-    readBy: []
-  });
+  const createdDocs = await MessageModel.insertMany(
+    Array.from(uniqueEnvelopes.values()).map((env) => ({
+      conversationId: conversation._id,
+      clientMessageId: input.clientMessageId,
+      senderId: new Types.ObjectId(senderId),
+      recipientId: new Types.ObjectId(env.recipientId),
+      senderDeviceId: input.senderDeviceId,
+      recipientDeviceId: env.recipientDeviceId,
+      ciphertext: env.ciphertext,
+      protocolHeader: env.protocolHeader ?? {
+        protocol: 'signal-pqxdh-triple-ratchet',
+        version: 1
+      },
+      messageType: env.messageType,
+      forwarded: Boolean(input.forwarded),
+      readBy: []
+    }))
+  );
 
-  conversation.lastMessage = message._id as Types.ObjectId;
+  const populatedDocs = await MessageModel.find({
+    _id: { $in: createdDocs.map((d) => d._id) }
+  }).populate('senderId', 'name email avatar status');
+
+  conversation.lastMessage = populatedDocs[0]._id as Types.ObjectId;
   conversation.deletedFor = [];
   await conversation.save();
 
-  await message.populate('sender', 'name email avatar status');
+  const deliveries = populatedDocs.map((doc) => ({
+    recipientId: String(doc.recipientId),
+    recipientDeviceId: doc.recipientDeviceId,
+    message: doc.toJSON() as Record<string, unknown>
+  }));
+
+  const senderAnchor =
+    populatedDocs.find(
+      (d) =>
+        String(d.recipientId) === senderId && d.recipientDeviceId === input.senderDeviceId
+    ) ?? populatedDocs[0];
 
   return {
-    message: message.toJSON(),
+    message: senderAnchor.toJSON(),
+    deliveries,
     participantIds: conversation.participants.map(String)
   };
 };
 
-const resolveAttachmentKinds = (
-  mimeType: string
-): { attachmentType: AttachmentType; resourceType: CloudinaryResourceType } => {
-  if (mimeType.startsWith('image/')) {
-    return { attachmentType: 'image', resourceType: 'image' };
-  }
-  if (mimeType.startsWith('video/')) {
-    return { attachmentType: 'video', resourceType: 'video' };
-  }
-  return { attachmentType: 'document', resourceType: 'raw' };
-};
-
-export const createMediaMessage = async (
+export const uploadEncryptedAttachmentBlob = async (
   conversationId: string,
   senderId: string,
-  files: Express.Multer.File[],
-  content = ''
+  file: Express.Multer.File
 ) => {
   await ensureConversationMember(conversationId, senderId);
 
-  if (files.length === 0) {
-    throw new ApiError(400, 'Please select at least one file to share.');
-  }
+  const randomSuffix = Math.random().toString(36).slice(2, 10);
+  const uploaded = await uploadBufferToCloudinary(file.buffer, {
+    folder: `nexchat/e2ee/${conversationId}`,
+    resourceType: 'raw',
+    fileName: `enc_${Date.now()}_${randomSuffix}`
+  });
 
-  const attachments: IAttachment[] = await Promise.all(
-    files.map(async (file) => {
-      const { attachmentType, resourceType } = resolveAttachmentKinds(file.mimetype);
-      const uploaded = await uploadBufferToCloudinary(file.buffer, {
-        folder: `nexchat/chat/${conversationId}`,
-        resourceType,
-        fileName: file.originalname
-      });
-
-      return {
-        url: uploaded.url,
-        publicId: uploaded.publicId,
-        type: attachmentType,
-        name: file.originalname,
-        mimeType: file.mimetype,
-        size: uploaded.bytes || file.size
-      };
-    })
-  );
-
-  return createMessage(conversationId, senderId, content, attachments);
+  return {
+    url: uploaded.url,
+    publicId: uploaded.publicId,
+    size: uploaded.bytes || file.size
+  };
 };
 
-export const editMessage = async (
+export const editEncryptedMessage = async (
   conversationId: string,
   messageId: string,
   userId: string,
-  content: string
+  input: EditEncryptedMessageInput
 ) => {
   const conversation = await ensureConversationMember(conversationId, userId);
+  await ensureActiveOwnDevice(userId, input.senderDeviceId);
 
-  const message = await MessageModel.findOne({
+  const targetMsg = await MessageModel.findOne({
     _id: messageId,
     conversationId: conversation._id
   });
 
-  if (!message) {
+  if (!targetMsg) {
     throw new ApiError(404, 'Message not found.');
   }
 
-  if (String(message.sender) !== userId) {
+  if (String(targetMsg.senderId) !== userId) {
     throw new ApiError(403, 'You can only edit your own messages.');
   }
 
-  if (message.deletedForEveryone) {
+  if (targetMsg.deletedForEveryone) {
     throw new ApiError(400, 'Deleted messages cannot be edited.');
   }
 
-  message.content = content.trim();
-  message.edited = true;
-  message.editedAt = new Date();
-  await message.save();
-  await message.populate('sender', 'name email avatar status');
+  const now = new Date();
+  const clientMessageId = targetMsg.clientMessageId;
+
+  await Promise.all(
+    input.envelopes.map((env) =>
+      MessageModel.updateOne(
+        {
+          conversationId: conversation._id,
+          clientMessageId,
+          senderId: new Types.ObjectId(userId),
+          recipientId: new Types.ObjectId(env.recipientId),
+          recipientDeviceId: env.recipientDeviceId
+        },
+        {
+          $set: {
+            senderDeviceId: input.senderDeviceId,
+            ciphertext: env.ciphertext,
+            protocolHeader: env.protocolHeader ?? {
+              protocol: 'signal-pqxdh-triple-ratchet',
+              version: 1
+            },
+            messageType: env.messageType,
+            edited: true,
+            editedAt: now
+          }
+        }
+      )
+    )
+  );
+
+  const updatedDocs = await MessageModel.find({
+    conversationId: conversation._id,
+    clientMessageId
+  }).populate('senderId', 'name email avatar status');
+
+  const deliveries = updatedDocs.map((doc) => ({
+    recipientId: String(doc.recipientId),
+    recipientDeviceId: doc.recipientDeviceId,
+    message: doc.toJSON() as Record<string, unknown>
+  }));
+
+  const senderAnchor =
+    updatedDocs.find((d) => String(d._id) === messageId) ?? updatedDocs[0];
 
   return {
-    message: message.toJSON(),
+    message: senderAnchor.toJSON(),
+    deliveries,
     participantIds: conversation.participants.map(String)
   };
 };
@@ -311,7 +463,8 @@ export const deleteMessage = async (
   conversationId: string,
   messageId: string,
   userId: string,
-  scope: DeleteMessageScope
+  scope: DeleteMessageScope,
+  deviceId?: number
 ) => {
   const conversation = await ensureConversationMember(conversationId, userId);
   const userObjectId = new Types.ObjectId(userId);
@@ -325,39 +478,59 @@ export const deleteMessage = async (
     throw new ApiError(404, 'Message not found.');
   }
 
+  const clientMessageId = message.clientMessageId;
+
   if (scope === 'everyone') {
-    if (String(message.sender) !== userId) {
+    if (String(message.senderId) !== userId) {
       throw new ApiError(403, 'You can only delete your own messages for everyone.');
     }
 
-    message.deletedForEveryone = true;
-    message.deletedAt = new Date();
-    message.content = 'This message was deleted';
-    message.attachments = [];
-    message.edited = false;
-    await message.save();
-    await message.populate('sender', 'name email avatar status');
+    await MessageModel.updateMany(
+      { conversationId: conversation._id, clientMessageId },
+      {
+        $set: {
+          deletedForEveryone: true,
+          deletedAt: new Date(),
+          ciphertext: '',
+          messageType: 'deleted',
+          edited: false,
+          forwarded: false
+        }
+      }
+    );
+
+    const updated = await MessageModel.findById(message._id).populate(
+      'senderId',
+      'name email avatar status'
+    );
 
     return {
       scope: 'everyone' as const,
       conversationId,
       messageId,
-      message: message.toJSON(),
+      clientMessageId,
+      message: updated!.toJSON(),
       participantIds: conversation.participants.map(String)
     };
   }
 
-  await MessageModel.updateOne(
-    { _id: message._id },
+  await MessageModel.updateMany(
+    { conversationId: conversation._id, clientMessageId },
     { $addToSet: { deletedFor: userObjectId } }
   );
 
-  const lastMessage = await getLatestVisibleMessage(conversation._id as Types.ObjectId, userObjectId);
+  const lastMessage = await getLatestVisibleMessage(
+    conversation._id as Types.ObjectId,
+    userObjectId,
+    userId,
+    deviceId
+  );
 
   return {
     scope: 'me' as const,
     conversationId,
     messageId,
+    clientMessageId,
     lastMessage
   };
 };
@@ -366,7 +539,8 @@ export const bulkDeleteMessages = async (
   conversationId: string,
   messageIds: string[],
   userId: string,
-  scope: DeleteMessageScope
+  scope: DeleteMessageScope,
+  deviceId?: number
 ) => {
   const conversation = await ensureConversationMember(conversationId, userId);
   const userObjectId = new Types.ObjectId(userId);
@@ -380,21 +554,23 @@ export const bulkDeleteMessages = async (
     throw new ApiError(404, 'No matching messages found.');
   }
 
+  const clientMessageIds = Array.from(new Set(messages.map((m) => m.clientMessageId)));
+
   if (scope === 'everyone') {
-    const hasUnauthorized = messages.some((msg) => String(msg.sender) !== userId);
+    const hasUnauthorized = messages.some((msg) => String(msg.senderId) !== userId);
     if (hasUnauthorized) {
       throw new ApiError(403, 'You can only delete your own messages for everyone.');
     }
 
     const now = new Date();
     await MessageModel.updateMany(
-      { _id: { $in: messages.map((m) => m._id) } },
+      { conversationId: conversation._id, clientMessageId: { $in: clientMessageIds } },
       {
         $set: {
           deletedForEveryone: true,
           deletedAt: now,
-          content: 'This message was deleted',
-          attachments: [],
+          ciphertext: '',
+          messageType: 'deleted',
           edited: false,
           forwarded: false
         }
@@ -403,7 +579,7 @@ export const bulkDeleteMessages = async (
 
     const updatedMessages = await MessageModel.find({
       _id: { $in: messages.map((m) => m._id) }
-    }).populate('sender', 'name email avatar status');
+    }).populate('senderId', 'name email avatar status');
 
     return {
       scope: 'everyone' as const,
@@ -415,13 +591,15 @@ export const bulkDeleteMessages = async (
   }
 
   await MessageModel.updateMany(
-    { _id: { $in: messages.map((m) => m._id) } },
+    { conversationId: conversation._id, clientMessageId: { $in: clientMessageIds } },
     { $addToSet: { deletedFor: userObjectId } }
   );
 
   const lastMessage = await getLatestVisibleMessage(
     conversation._id as Types.ObjectId,
-    userObjectId
+    userObjectId,
+    userId,
+    deviceId
   );
 
   return {
@@ -432,79 +610,6 @@ export const bulkDeleteMessages = async (
   };
 };
 
-export const forwardMessages = async (
-  senderId: string,
-  messageIds: string[],
-  targetUserIds: string[]
-) => {
-  const userObjectId = new Types.ObjectId(senderId);
-
-  const sourceMessages = await MessageModel.find({
-    _id: { $in: messageIds },
-    deletedFor: { $ne: userObjectId },
-    deletedForEveryone: { $ne: true }
-  }).sort({ createdAt: 1 });
-
-  if (sourceMessages.length === 0) {
-    throw new ApiError(400, 'No valid messages available to forward.');
-  }
-
-  const sourceConversationIds = Array.from(
-    new Set(sourceMessages.map((m) => String(m.conversationId)))
-  );
-  await Promise.all(
-    sourceConversationIds.map((convId) => ensureConversationMember(convId, senderId))
-  );
-
-  const uniqueTargetUserIds = Array.from(
-    new Set(targetUserIds.filter((id) => id !== senderId))
-  );
-  if (uniqueTargetUserIds.length === 0) {
-    throw new ApiError(400, 'Please select at least one valid recipient.');
-  }
-
-  const emittedEvents: Array<{ participantIds: string[]; message: unknown }> = [];
-  const updatedConversations: Array<Record<string, unknown>> = [];
-
-  for (const targetUserId of uniqueTargetUserIds) {
-    const conversation = await createOrGetConversation(senderId, { participantId: targetUserId });
-    let lastCreatedMessage: Record<string, unknown> | null = null;
-
-    for (const src of sourceMessages) {
-      const clonedAttachments: IAttachment[] = (src.attachments ?? []).map((att) => ({
-        url: att.url,
-        publicId: att.publicId,
-        type: att.type,
-        name: att.name,
-        mimeType: att.mimeType,
-        size: att.size
-      }));
-
-      const { message, participantIds } = await createMessage(
-        String(conversation.id),
-        senderId,
-        src.content ?? '',
-        clonedAttachments,
-        true
-      );
-      lastCreatedMessage = message as Record<string, unknown>;
-      emittedEvents.push({ participantIds, message });
-    }
-
-    updatedConversations.push({
-      ...conversation,
-      lastMessage: lastCreatedMessage ?? conversation.lastMessage,
-      updatedAt: new Date().toISOString()
-    });
-  }
-
-  return {
-    conversations: updatedConversations,
-    forwardedCount: sourceMessages.length,
-    emittedEvents
-  };
-};
-
 export const markConversationRead = async (conversationId: string, userId: string) => {
   const conversation = await ensureConversationMember(conversationId, userId);
 
@@ -512,7 +617,7 @@ export const markConversationRead = async (conversationId: string, userId: strin
   const result = await MessageModel.updateMany(
     {
       conversationId: new Types.ObjectId(conversationId),
-      sender: { $ne: userObjectId },
+      senderId: { $ne: userObjectId },
       readBy: { $ne: userObjectId },
       deletedFor: { $ne: userObjectId }
     },

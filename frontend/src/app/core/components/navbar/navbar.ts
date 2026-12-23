@@ -9,6 +9,7 @@ import { ConfirmationDialog } from '../../../shared/components/confirmation-dial
 import { User } from '../../models/user.model';
 import { AuthStateService } from '../../services/auth-state.service';
 import { AuthService } from '../../services/auth.service';
+import { EncryptionService } from '../../services/encryption.service';
 
 @Component({
   selector: 'app-navbar',
@@ -32,6 +33,7 @@ export class Navbar {
     private readonly chatState: ChatStateService,
     private readonly chatSocket: ChatSocketService,
     private readonly userState: UserStateService,
+    private readonly encryption: EncryptionService,
     private readonly router: Router,
     private readonly destroyRef: DestroyRef
   ) {
@@ -57,6 +59,7 @@ export class Navbar {
       .subscribe({
         next: () => {
           this.chatSocket.disconnect();
+          this.encryption.resetSessionMemory();
           this.chatState.reset();
           this.userState.reset();
           this.loggingOut.set(false);

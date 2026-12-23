@@ -1,22 +1,36 @@
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Injectable } from '@angular/core';
-import { Observable, catchError, finalize, map, of, tap, throwError } from 'rxjs';
+import {
+  Observable,
+  catchError,
+  finalize,
+  from,
+  map,
+  of,
+  switchMap,
+  tap,
+  throwError
+} from 'rxjs';
 import { environment } from '../../../../environments/environment';
 import { ApiErrorResponse } from '../../../core/models/api.model';
+import { EncryptedAttachmentPointer } from '../../../core/models/e2ee.model';
 import { AuthStateService } from '../../../core/services/auth-state.service';
+import { EncryptionService } from '../../../core/services/encryption.service';
+import { MessageService } from '../../../core/services/message.service';
+import { SocketService } from '../../../core/services/socket.service';
 import { ToastService } from '../../../core/services/toast.service';
 import {
   BulkDeleteMessagesResponse,
   Conversation,
   DeleteMessageScope,
-  ForwardMessagesResponse,
   Message,
   MessageDeletedEventPayload
 } from '../models/chat.model';
 import { ChatStateService } from '../stores/chat-state.service';
 
 /**
- * Handles HTTP communication for conversations and messages and syncs ChatStateService.
+ * Handles conversation & message operations for the Chat feature, delegating
+ * E2EE message encryption/decryption to MessageService & EncryptionService.
  */
 @Injectable({
   providedIn: 'root'
@@ -28,15 +42,31 @@ export class ChatApiService {
     private readonly http: HttpClient,
     private readonly chatState: ChatStateService,
     private readonly authState: AuthStateService,
+    private readonly encryption: EncryptionService,
+    private readonly messageService: MessageService,
+    private readonly socketService: SocketService,
     private readonly toast: ToastService
-  ) {}
+  ) {
+    this.socketService.onMissingConversationRefresh(() => {
+      this.getConversations().subscribe();
+    });
+  }
 
   getConversations(): Observable<Conversation[]> {
     this.chatState.setLoadingConversations(true);
     this.chatState.setError(null);
 
-    return this.http.get<{ conversations: Conversation[] }>(this.apiBase).pipe(
+    return from(this.encryption.ensureInitialized()).pipe(
+      switchMap(() => {
+        const deviceId = this.encryption.currentDeviceId;
+        let params = new HttpParams();
+        if (deviceId) {
+          params = params.set('deviceId', String(deviceId));
+        }
+        return this.http.get<{ conversations: Conversation[] }>(this.apiBase, { params });
+      }),
       map((res) => res.conversations),
+      switchMap((conversations) => from(this.decryptConversationPreviews(conversations))),
       tap((conversations) => {
         this.chatState.setConversations(conversations);
       }),
@@ -52,10 +82,17 @@ export class ChatApiService {
   createOrGetConversation(participantId: string): Observable<Conversation> {
     this.chatState.setError(null);
 
+    const deviceId = this.encryption.currentDeviceId;
+    let params = new HttpParams();
+    if (deviceId) {
+      params = params.set('deviceId', String(deviceId));
+    }
+
     return this.http
-      .post<{ conversation: Conversation }>(this.apiBase, { participantId })
+      .post<{ conversation: Conversation }>(this.apiBase, { participantId }, { params })
       .pipe(
         map((res) => res.conversation),
+        switchMap((conversation) => from(this.decryptSingleConversationPreview(conversation))),
         tap((conversation) => {
           this.chatState.upsertConversation(conversation);
         }),
@@ -68,93 +105,27 @@ export class ChatApiService {
   }
 
   getMessages(conversationId: string): Observable<Message[]> {
-    this.chatState.setLoadingMessages(true);
-    this.chatState.setError(null);
-
-    return this.http
-      .get<{ messages: Message[] }>(`${this.apiBase}/${conversationId}/messages`)
-      .pipe(
-        map((res) => res.messages),
-        tap((messages) => {
-          this.chatState.setMessages(conversationId, messages);
-        }),
-        catchError((err: unknown) => {
-          const message = this.extractError(err, 'Failed to load messages.');
-          this.chatState.setError(message);
-          return throwError(() => new Error(message));
-        }),
-        finalize(() => this.chatState.setLoadingMessages(false))
-      );
+    return this.messageService.getMessages(conversationId);
   }
 
-  sendMessage(conversationId: string, content: string): Observable<Message> {
-    this.chatState.setSendingMessage(true);
-
-    return this.http
-      .post<{ message: Message }>(`${this.apiBase}/${conversationId}/messages`, {
-        content
-      })
-      .pipe(
-        map((res) => res.message),
-        tap((message) => {
-          this.chatState.addMessage(message);
-        }),
-        catchError((err: unknown) => {
-          const message = this.extractError(err, 'Failed to send message.');
-          this.toast.error(message);
-          return throwError(() => new Error(message));
-        }),
-        finalize(() => this.chatState.setSendingMessage(false))
-      );
+  sendMessage(conversation: Conversation, content: string): Observable<Message> {
+    return this.messageService.sendMessage(conversation, content);
   }
 
-  sendMediaMessage(conversationId: string, files: File[], content = ''): Observable<Message> {
-    this.chatState.setSendingMessage(true);
-
-    const formData = new FormData();
-    for (const file of files) {
-      formData.append('files', file);
-    }
-    if (content.trim()) {
-      formData.append('content', content.trim());
-    }
-
-    return this.http
-      .post<{ message: Message }>(`${this.apiBase}/${conversationId}/attachments`, formData)
-      .pipe(
-        map((res) => res.message),
-        tap((message) => {
-          this.chatState.addMessage(message);
-        }),
-        catchError((err: unknown) => {
-          const message = this.extractError(err, 'Failed to upload attachments.');
-          this.toast.error(message);
-          return throwError(() => new Error(message));
-        }),
-        finalize(() => this.chatState.setSendingMessage(false))
-      );
+  sendMediaMessage(
+    conversation: Conversation,
+    files: File[],
+    content = ''
+  ): Observable<Message> {
+    return this.messageService.sendMediaMessage(conversation, files, content);
   }
 
-  editMessage(conversationId: string, messageId: string, content: string): Observable<Message> {
-    this.chatState.setMutatingMessage(true);
-
-    return this.http
-      .patch<{ message: Message }>(`${this.apiBase}/${conversationId}/messages/${messageId}`, {
-        content
-      })
-      .pipe(
-        map((res) => res.message),
-        tap((updated) => {
-          this.chatState.updateMessage(updated);
-          this.toast.success('Message updated.');
-        }),
-        catchError((err: unknown) => {
-          const message = this.extractError(err, 'Failed to edit message.');
-          this.toast.error(message);
-          return throwError(() => new Error(message));
-        }),
-        finalize(() => this.chatState.setMutatingMessage(false))
-      );
+  editMessage(
+    conversation: Conversation,
+    message: Message,
+    content: string
+  ): Observable<Message> {
+    return this.messageService.editMessage(conversation, message, content);
   }
 
   deleteMessage(
@@ -163,7 +134,10 @@ export class ChatApiService {
     scope: DeleteMessageScope
   ): Observable<MessageDeletedEventPayload> {
     this.chatState.setMutatingMessage(true);
-    const params = new HttpParams().set('scope', scope);
+    let params = new HttpParams().set('scope', scope);
+    if (this.encryption.currentDeviceId) {
+      params = params.set('deviceId', String(this.encryption.currentDeviceId));
+    }
 
     return this.http
       .delete<MessageDeletedEventPayload>(
@@ -171,6 +145,18 @@ export class ChatApiService {
         { params }
       )
       .pipe(
+        switchMap((res) => {
+          const invalidate = this.encryption.invalidateMessageCache(res.clientMessageId, messageId);
+          if (res.lastMessage) {
+            return from(
+              invalidate.then(async () => ({
+                ...res,
+                lastMessage: await this.encryption.decryptMessageRecord(res.lastMessage!)
+              }))
+            );
+          }
+          return from(invalidate.then(() => res));
+        }),
         tap((res) => {
           if (res.scope === 'everyone' && res.message) {
             this.chatState.markMessageDeletedForEveryone(conversationId, messageId, res.message);
@@ -202,6 +188,18 @@ export class ChatApiService {
         { messageIds, scope }
       )
       .pipe(
+        switchMap((res) =>
+          from(
+            Promise.all(
+              messageIds.map((id) => this.encryption.invalidateMessageCache(undefined, id))
+            ).then(async () => ({
+              ...res,
+              lastMessage: res.lastMessage
+                ? await this.encryption.decryptMessageRecord(res.lastMessage)
+                : res.lastMessage
+            }))
+          )
+        ),
         tap((res) => {
           if (res.scope === 'everyone' && res.messages) {
             this.chatState.markMessagesDeletedForEveryone(conversationId, res.messages);
@@ -220,46 +218,30 @@ export class ChatApiService {
       );
   }
 
-  forwardMessages(
-    messageIds: string[],
-    targetUserIds: string[]
-  ): Observable<ForwardMessagesResponse> {
-    this.chatState.setMutatingMessage(true);
+  forwardMessages(messages: Message[], targetUserIds: string[]): Observable<number> {
+    return this.messageService.forwardMessages(messages, targetUserIds, (id) =>
+      this.createOrGetConversation(id)
+    );
+  }
 
-    return this.http
-      .post<ForwardMessagesResponse>(`${this.apiBase}/forward`, {
-        messageIds,
-        targetUserIds
-      })
-      .pipe(
-        tap((res) => {
-          for (const conv of res.conversations) {
-            this.chatState.upsertConversation(conv);
-          }
-          this.toast.success(
-            `Forwarded ${res.forwardedCount} message${res.forwardedCount > 1 ? 's' : ''}.`
-          );
-        }),
-        catchError((err: unknown) => {
-          const message = this.extractError(err, 'Failed to forward messages.');
-          this.toast.error(message);
-          return throwError(() => new Error(message));
-        }),
-        finalize(() => this.chatState.setMutatingMessage(false))
-      );
+  markAsRead(conversationId: string): Observable<void> {
+    const currentUserId = this.authState.currentUserId();
+    this.chatState.markConversationRead(conversationId, currentUserId);
+
+    return this.http.patch<void>(`${this.apiBase}/${conversationId}/read`, {}).pipe(
+      catchError(() => of(void 0))
+    );
   }
 
   deleteConversation(conversationId: string): Observable<void> {
-    this.chatState.setError(null);
-
     return this.http
       .delete<{ message: string; conversationId: string }>(`${this.apiBase}/${conversationId}`)
       .pipe(
+        map(() => void 0),
         tap(() => {
           this.chatState.removeConversation(conversationId);
-          this.toast.info('Conversation deleted.');
+          this.toast.info('Conversation deleted from your list.');
         }),
-        map(() => void 0),
         catchError((err: unknown) => {
           const message = this.extractError(err, 'Failed to delete conversation.');
           this.toast.error(message);
@@ -268,12 +250,27 @@ export class ChatApiService {
       );
   }
 
-  markAsRead(conversationId: string): Observable<void> {
-    this.chatState.markConversationRead(conversationId, this.authState.currentUserId());
+  decryptAttachmentUrl(pointer: EncryptedAttachmentPointer): Promise<string> {
+    return this.encryption.decryptAttachmentUrl(pointer);
+  }
 
-    return this.http.patch<void>(`${this.apiBase}/${conversationId}/read`, {}).pipe(
-      catchError(() => of(void 0))
+  private async decryptConversationPreviews(
+    conversations: Conversation[]
+  ): Promise<Conversation[]> {
+    return Promise.all(
+      conversations.map((conv) => this.decryptSingleConversationPreview(conv))
     );
+  }
+
+  private async decryptSingleConversationPreview(conv: Conversation): Promise<Conversation> {
+    if (!conv.lastMessage) {
+      return conv;
+    }
+    const decryptedLast = await this.encryption.decryptMessageRecord(conv.lastMessage);
+    return {
+      ...conv,
+      lastMessage: decryptedLast
+    };
   }
 
   private extractError(err: unknown, fallback: string): string {
@@ -282,9 +279,12 @@ export class ChatApiService {
       if (body?.message) {
         return body.message;
       }
-      if (err.status === 0) {
-        return 'Cannot reach the chat server.';
+      if (body?.errors?.length) {
+        return body.errors.map((e) => e.message).join(', ');
       }
+    }
+    if (err instanceof Error && err.message) {
+      return err.message;
     }
     return fallback;
   }

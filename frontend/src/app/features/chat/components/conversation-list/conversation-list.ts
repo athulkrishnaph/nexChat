@@ -92,6 +92,9 @@ export class ConversationList implements OnInit {
     if (!last) {
       return 'No messages yet';
     }
+    if (last.decryptionError) {
+      return 'Encrypted message';
+    }
     if (last.content) {
       return last.content;
     }

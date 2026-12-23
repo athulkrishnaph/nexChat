@@ -1,7 +1,10 @@
 import { FilterQuery, Types } from 'mongoose';
 import { uploadBufferToCloudinary } from '../../config/cloudinary';
 import { ConversationModel } from '../../models/conversation.model';
+import { DeviceModel } from '../../models/device.model';
 import { MessageModel } from '../../models/message.model';
+import { OneTimePreKeyModel } from '../../models/one-time-prekey.model';
+import { SignedPreKeyModel } from '../../models/signed-prekey.model';
 import { IUser, UserModel } from '../../models/user.model';
 import { ApiError } from '../../utils/api-error';
 import { UpdateProfileInput } from './user.validation';
@@ -105,6 +108,13 @@ export const deleteUser = async (targetUserId: string): Promise<void> => {
     { isGroup: true, participants: userObjectId },
     { $pull: { participants: userObjectId } }
   );
+
+  // Purge user's registered E2EE devices and public key bundles
+  await Promise.all([
+    DeviceModel.deleteMany({ userId: userObjectId }),
+    SignedPreKeyModel.deleteMany({ userId: userObjectId }),
+    OneTimePreKeyModel.deleteMany({ userId: userObjectId })
+  ]);
 
   await UserModel.findByIdAndDelete(userObjectId);
 };

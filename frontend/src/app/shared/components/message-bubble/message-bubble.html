@@ -21,7 +21,7 @@
       class="message-bubble position-relative px-3 py-2 rounded-4 shadow-sm"
       [class.bubble-own]="isOwn"
       [class.bubble-other]="!isOwn"
-      [class.bubble-deleted]="message.deletedForEveryone"
+      [class.bubble-deleted]="message.deletedForEveryone || message.decryptionError"
       [class.bubble-editing]="editing"
       [class.menu-open]="menuOpen"
     >
@@ -95,7 +95,7 @@
         <div class="sender-name fw-semibold small mb-1 pe-3">{{ senderName }}</div>
       }
 
-      @if (message.forwarded && !message.deletedForEveryone) {
+      @if (message.forwarded && !message.deletedForEveryone && !message.decryptionError) {
         <div class="forwarded-tag fst-italic d-flex align-items-center gap-1 mb-1 pe-3">
           <i class="fa-solid fa-share" aria-hidden="true"></i>
           <span>Forwarded</span>
@@ -135,49 +135,62 @@
             <i class="fa-solid fa-ban" aria-hidden="true"></i>
             <span>This message was deleted</span>
           </div>
+        } @else if (message.decryptionError) {
+          <div class="deleted-text fst-italic small d-flex align-items-center gap-1 pe-3">
+            <i class="fa-solid fa-lock" aria-hidden="true"></i>
+            <span>{{ message.decryptionErrorReason || 'Unable to decrypt message on this device.' }}</span>
+          </div>
         } @else {
           @if (message.attachments?.length) {
             <div class="attachments-stack d-flex flex-column gap-2" [class.mb-2]="!!message.content">
               @for (item of message.attachments; track item.url) {
-                @switch (item.type) {
-                  @case ('image') {
-                    <a
-                      [href]="item.url"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="d-block rounded-3 overflow-hidden"
-                    >
-                      <img
-                        [src]="item.url"
-                        [alt]="item.name"
-                        class="attachment-image img-fluid rounded-3"
-                        loading="lazy"
-                      />
-                    </a>
-                  }
-                  @case ('video') {
-                    <video
-                      [src]="item.url"
-                      controls
-                      preload="metadata"
-                      class="attachment-video rounded-3 w-100"
-                    ></video>
-                  }
-                  @default {
-                    <a
-                      [href]="item.url"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      [download]="item.name"
-                      class="attachment-doc d-flex align-items-center gap-2 p-2 rounded-3 text-decoration-none"
-                    >
-                      <i class="fa-regular fa-file-lines fs-5 flex-shrink-0" aria-hidden="true"></i>
-                      <div class="min-w-0 flex-grow-1">
-                        <div class="small fw-semibold text-truncate">{{ item.name }}</div>
-                        <div class="doc-size">{{ formatFileSize(item.size) }}</div>
-                      </div>
-                      <i class="fa-solid fa-arrow-down-to-line flex-shrink-0" aria-hidden="true"></i>
-                    </a>
+                @let resolvedUrl = resolveAttachmentUrl(item);
+                @if (!resolvedUrl) {
+                  <div class="small fst-italic opacity-75">
+                    <i class="fa-solid fa-lock me-1" aria-hidden="true"></i>
+                    Decrypting {{ item.name }}...
+                  </div>
+                } @else {
+                  @switch (item.type) {
+                    @case ('image') {
+                      <a
+                        [href]="resolvedUrl"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="d-block rounded-3 overflow-hidden"
+                      >
+                        <img
+                          [src]="resolvedUrl"
+                          [alt]="item.name"
+                          class="attachment-image img-fluid rounded-3"
+                          loading="lazy"
+                        />
+                      </a>
+                    }
+                    @case ('video') {
+                      <video
+                        [src]="resolvedUrl"
+                        controls
+                        preload="metadata"
+                        class="attachment-video rounded-3 w-100"
+                      ></video>
+                    }
+                    @default {
+                      <a
+                        [href]="resolvedUrl"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        [download]="item.name"
+                        class="attachment-doc d-flex align-items-center gap-2 p-2 rounded-3 text-decoration-none"
+                      >
+                        <i class="fa-regular fa-file-lines fs-5 flex-shrink-0" aria-hidden="true"></i>
+                        <div class="min-w-0 flex-grow-1">
+                          <div class="small fw-semibold text-truncate">{{ item.name }}</div>
+                          <div class="doc-size">{{ formatFileSize(item.size) }}</div>
+                        </div>
+                        <i class="fa-solid fa-download flex-shrink-0" aria-hidden="true"></i>
+                      </a>
+                    }
                   }
                 }
               }
@@ -190,6 +203,13 @@
         }
 
         <div class="message-meta d-flex align-items-center justify-content-end gap-1 mt-1">
+          @if (!message.deletedForEveryone && !message.decryptionError) {
+            <i
+              class="fa-solid fa-lock meta-icon opacity-75"
+              title="End-to-End Encrypted"
+              aria-hidden="true"
+            ></i>
+          }
           @if (message.edited && !message.deletedForEveryone) {
             <span class="meta-edited fst-italic">edited</span>
           }

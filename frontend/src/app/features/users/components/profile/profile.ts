@@ -2,8 +2,11 @@ import { Component, DestroyRef, OnInit, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
+import { PreKeyInventory, RegisteredDevice } from '../../../../core/models/e2ee.model';
 import { User } from '../../../../core/models/user.model';
 import { AuthStateService } from '../../../../core/services/auth-state.service';
+import { EncryptionService } from '../../../../core/services/encryption.service';
+import { E2eeKeyStatus, KeyManagementService } from '../../../../core/services/key-management.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { AppButton } from '../../../../shared/components/app-button/app-button';
 import { AppInput } from '../../../../shared/components/app-input/app-input';
@@ -11,6 +14,7 @@ import { Avatar } from '../../../../shared/components/avatar/avatar';
 import { ConfirmationDialog } from '../../../../shared/components/confirmation-dialog/confirmation-dialog';
 import { StatusIndicator } from '../../../../shared/components/status-indicator/status-indicator';
 import { ValidationMessage } from '../../../../shared/components/validation-message/validation-message';
+import { RelativeTimePipe } from '../../../../shared/pipes/relative-time.pipe';
 import { noWhitespaceValidator } from '../../../../shared/utilities/validators';
 import { ChatSocketService } from '../../../chat/services/chat-socket.service';
 import { ChatStateService } from '../../../chat/stores/chat-state.service';
@@ -22,6 +26,10 @@ interface ProfileForm {
   avatar: FormControl<string>;
   bio: FormControl<string>;
   showActivityStatus: FormControl<boolean>;
+}
+
+interface BackupPassphraseForm {
+  passphrase: FormControl<string>;
 }
 
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
@@ -37,7 +45,8 @@ const ALLOWED_AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gi
     Avatar,
     StatusIndicator,
     ValidationMessage,
-    ConfirmationDialog
+    ConfirmationDialog,
+    RelativeTimePipe
   ],
   templateUrl: './profile.html',
   styleUrl: './profile.scss'
@@ -48,8 +57,21 @@ export class Profile implements OnInit {
   readonly uploadingAvatar: Signal<boolean>;
   readonly deletingUserId: Signal<string | null>;
   readonly error: Signal<string | null>;
+
+  readonly e2eeStatus: Signal<E2eeKeyStatus>;
+  readonly currentDeviceId: Signal<number | null>;
+  readonly ownDevices: Signal<RegisteredDevice[]>;
+  readonly keyInventory: Signal<PreKeyInventory | null>;
+  readonly localFingerprint: Signal<string>;
+
   readonly showDeleteConfirm = signal(false);
+  readonly rotatingKeys = signal(false);
+  readonly revokingDeviceId = signal<number | null>(null);
+  readonly exportingBackup = signal(false);
+  readonly importingBackup = signal(false);
+
   readonly profileForm: FormGroup<ProfileForm>;
+  readonly backupForm: FormGroup<BackupPassphraseForm>;
 
   constructor(
     private readonly fb: FormBuilder,
@@ -58,6 +80,8 @@ export class Profile implements OnInit {
     private readonly userState: UserStateService,
     private readonly chatSocket: ChatSocketService,
     private readonly chatState: ChatStateService,
+    private readonly encryption: EncryptionService,
+    private readonly keyManagement: KeyManagementService,
     private readonly toast: ToastService,
     private readonly router: Router,
     private readonly destroyRef: DestroyRef
@@ -67,6 +91,13 @@ export class Profile implements OnInit {
     this.uploadingAvatar = this.userState.uploadingAvatar;
     this.deletingUserId = this.userState.deletingUserId;
     this.error = this.userState.error;
+
+    this.e2eeStatus = this.keyManagement.keyStatus;
+    this.currentDeviceId = this.keyManagement.deviceId;
+    this.ownDevices = this.keyManagement.ownDevices;
+    this.keyInventory = this.keyManagement.inventory;
+    this.localFingerprint = this.encryption.localFingerprint;
+
     this.profileForm = this.fb.nonNullable.group({
       name: [
         '',
@@ -75,6 +106,10 @@ export class Profile implements OnInit {
       avatar: ['', [Validators.maxLength(500)]],
       bio: ['', [Validators.maxLength(240)]],
       showActivityStatus: [true]
+    });
+
+    this.backupForm = this.fb.nonNullable.group({
+      passphrase: ['', [Validators.required, Validators.minLength(8)]]
     });
   }
 
@@ -89,6 +124,8 @@ export class Profile implements OnInit {
         showActivityStatus: user.showActivityStatus ?? true
       });
     }
+
+    void this.loadSecurityState();
   }
 
   onAvatarFileSelected(event: Event): void {
@@ -143,6 +180,104 @@ export class Profile implements OnInit {
       });
   }
 
+  async rotatePreKeys(): Promise<void> {
+    if (this.rotatingKeys()) {
+      return;
+    }
+    this.rotatingKeys.set(true);
+    try {
+      const result = await this.encryption.rotatePreKeysNow();
+      if (result && (result.signedRotated || result.kyberRotated || result.oneTimeReplenished)) {
+        this.toast.success('Prekeys rotated and synced.');
+      } else {
+        this.toast.info('Your encryption prekeys are already up to date.');
+      }
+    } catch (err) {
+      this.toast.error(err instanceof Error ? err.message : 'Failed to rotate encryption keys.');
+    } finally {
+      this.rotatingKeys.set(false);
+    }
+  }
+
+  revokeDevice(deviceId: number): void {
+    if (this.revokingDeviceId() !== null) {
+      return;
+    }
+
+    this.revokingDeviceId.set(deviceId);
+    this.keyManagement
+      .revokeDevice(deviceId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.revokingDeviceId.set(null);
+          this.toast.info(`Device #${deviceId} has been revoked.`);
+          if (deviceId === this.currentDeviceId()) {
+            void this.encryption.handleCurrentDeviceRevoked();
+          }
+        },
+        error: (err: unknown) => {
+          this.revokingDeviceId.set(null);
+          this.toast.error(err instanceof Error ? err.message : 'Failed to revoke device.');
+        }
+      });
+  }
+
+  async exportKeyBackup(): Promise<void> {
+    if (this.backupForm.invalid) {
+      this.backupForm.markAllAsTouched();
+      return;
+    }
+
+    this.exportingBackup.set(true);
+    try {
+      const passphrase = this.backupForm.controls.passphrase.value;
+      const json = await this.encryption.exportEncryptedBackup(passphrase);
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `nexchat-e2ee-backup-d${this.currentDeviceId() ?? 1}.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      this.toast.success('Encrypted backup downloaded.');
+    } catch (err) {
+      this.toast.error(err instanceof Error ? err.message : 'Failed to export backup.');
+    } finally {
+      this.exportingBackup.set(false);
+    }
+  }
+
+  async onBackupFileSelected(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+
+    if (!file) {
+      return;
+    }
+
+    if (this.backupForm.invalid) {
+      this.backupForm.markAllAsTouched();
+      this.toast.warning('Enter your backup passphrase first before selecting a backup file.');
+      return;
+    }
+
+    this.importingBackup.set(true);
+    try {
+      const text = await file.text();
+      const restoredCount = await this.encryption.importEncryptedBackup(
+        this.backupForm.controls.passphrase.value,
+        text
+      );
+      this.toast.success(`Restored ${restoredCount} encrypted message cache entries.`);
+    } catch (err) {
+      this.toast.error(err instanceof Error ? err.message : 'Failed to restore backup.');
+    } finally {
+      this.importingBackup.set(false);
+    }
+  }
+
   requestDeleteAccount(): void {
     this.showDeleteConfirm.set(true);
   }
@@ -159,6 +294,7 @@ export class Profile implements OnInit {
         next: () => {
           this.showDeleteConfirm.set(false);
           this.chatSocket.disconnect();
+          void this.encryption.handleCurrentDeviceRevoked();
           this.chatState.reset();
           this.userState.reset();
           this.authState.clearAuth();
@@ -168,5 +304,21 @@ export class Profile implements OnInit {
           this.showDeleteConfirm.set(false);
         }
       });
+  }
+
+  private async loadSecurityState(): Promise<void> {
+    try {
+      await this.encryption.ensureInitialized();
+      this.keyManagement.getOwnDevices().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+      const devId = this.encryption.currentDeviceId;
+      if (devId) {
+        this.keyManagement
+          .getPreKeyInventory(devId)
+          .pipe(takeUntilDestroyed(this.destroyRef))
+          .subscribe();
+      }
+    } catch {
+      // Handled by KeyManagementService error state
+    }
   }
 }

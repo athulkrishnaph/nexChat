@@ -61,3 +61,18 @@ export const uploadChatMediaMiddleware = multer({
     );
   }
 });
+
+export const uploadEncryptedBlobMiddleware = multer({
+  storage: memoryStorage,
+  limits: {
+    fileSize: 32 * 1024 * 1024, // 32 MB to accommodate encrypted overhead of <= 25 MB files
+    files: 1
+  },
+  fileFilter: (_req, file, cb) => {
+    if (file.mimetype === 'application/octet-stream') {
+      cb(null, true);
+      return;
+    }
+    cb(new ApiError(400, 'Encrypted attachment payload must be application/octet-stream.'));
+  }
+});

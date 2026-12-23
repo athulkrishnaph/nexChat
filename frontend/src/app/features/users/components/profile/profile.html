@@ -127,6 +127,140 @@
           </form>
         </div>
       </div>
+
+      <div class="card border-0 shadow-sm rounded-4 mt-4">
+        <div class="card-body p-4 p-md-5">
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-3 mb-4 border-bottom">
+            <div>
+              <h2 class="h5 fw-bold text-dark mb-1">
+                <i class="fa-solid fa-shield-halved text-primary me-2" aria-hidden="true"></i>
+                End-to-End Encryption & Devices
+              </h2>
+              <p class="small text-muted mb-0">
+                Signal Protocol (PQXDH + Double Ratchet) keys are stored locally in encrypted IndexedDB.
+              </p>
+            </div>
+            <span
+              class="badge rounded-pill"
+              [class.bg-success-subtle]="e2eeStatus() === 'ready'"
+              [class.text-success]="e2eeStatus() === 'ready'"
+              [class.bg-danger-subtle]="e2eeStatus() === 'revoked' || e2eeStatus() === 'error'"
+              [class.text-danger]="e2eeStatus() === 'revoked' || e2eeStatus() === 'error'"
+              [class.bg-secondary-subtle]="e2eeStatus() !== 'ready' && e2eeStatus() !== 'revoked' && e2eeStatus() !== 'error'"
+              [class.text-secondary]="e2eeStatus() !== 'ready' && e2eeStatus() !== 'revoked' && e2eeStatus() !== 'error'"
+            >
+              Device #{{ currentDeviceId() ?? '-' }} · {{ e2eeStatus() }}
+            </span>
+          </div>
+
+          @if (localFingerprint()) {
+            <div class="p-3 bg-light border rounded-3 mb-4">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div class="small">
+                  <div class="fw-semibold text-dark">Local Identity Fingerprint</div>
+                  <div class="font-monospace text-muted">{{ localFingerprint() }}</div>
+                </div>
+                <app-button
+                  label="Rotate Prekeys"
+                  icon="fa-solid fa-arrows-rotate"
+                  variant="outline-primary"
+                  size="sm"
+                  [loading]="rotatingKeys()"
+                  [disabled]="e2eeStatus() !== 'ready'"
+                  (clicked)="rotatePreKeys()"
+                />
+              </div>
+
+              @if (keyInventory(); as inv) {
+                <div class="d-flex flex-wrap gap-3 mt-2 pt-2 border-top small text-muted">
+                  <span>Signed PreKey ID: <strong>{{ inv.ecSignedPreKey?.keyId ?? '-' }}</strong></span>
+                  <span>EC One-Time Keys: <strong>{{ inv.ecOneTimePreKeyCount }}</strong></span>
+                  <span>PQ KEM Keys: <strong>{{ inv.kemOneTimePreKeyCount }}</strong></span>
+                </div>
+              }
+            </div>
+          }
+
+          <h3 class="h6 fw-semibold text-dark mb-3">Registered Devices</h3>
+          <div class="d-flex flex-column gap-2 mb-4">
+            @for (dev of ownDevices(); track dev.deviceId) {
+              <div class="d-flex align-items-center justify-content-between gap-3 p-3 border rounded-3">
+                <div class="min-w-0">
+                  <div class="d-flex align-items-center gap-2">
+                    <span class="fw-semibold small text-dark">
+                      {{ dev.deviceName }} (Device #{{ dev.deviceId }})
+                    </span>
+                    @if (dev.deviceId === currentDeviceId()) {
+                      <span class="badge bg-primary-subtle text-primary small">Current</span>
+                    }
+                    @if (dev.status === 'revoked') {
+                      <span class="badge bg-danger-subtle text-danger small">Revoked</span>
+                    }
+                  </div>
+                  <div class="small text-muted">
+                    Reg #{{ dev.registrationId }} · Last active {{ dev.lastSeenAt | relativeTime }}
+                  </div>
+                </div>
+
+                @if (dev.status === 'active' && dev.deviceId !== currentDeviceId()) {
+                  <app-button
+                    label="Revoke"
+                    icon="fa-solid fa-ban"
+                    variant="danger"
+                    size="sm"
+                    [loading]="revokingDeviceId() === dev.deviceId"
+                    (clicked)="revokeDevice(dev.deviceId)"
+                  />
+                }
+              </div>
+            } @empty {
+              <div class="small text-muted">No devices registered yet.</div>
+            }
+          </div>
+
+          <h3 class="h6 fw-semibold text-dark mb-2">Encrypted Local History Backup</h3>
+          <p class="small text-muted mb-3">
+            Export or restore your local encrypted message cache protected by a client-side PBKDF2 + AES-256-GCM passphrase.
+          </p>
+          <form [formGroup]="backupForm" (ngSubmit)="$event.preventDefault()" novalidate>
+            <app-input
+              [control]="backupForm.controls.passphrase"
+              label="Backup Passphrase"
+              fieldName="Backup Passphrase"
+              type="password"
+              placeholder="Minimum 8 characters"
+              icon="fa-solid fa-key"
+            />
+            <div class="d-flex flex-wrap gap-2">
+              <app-button
+                label="Export Encrypted Backup"
+                icon="fa-solid fa-download"
+                variant="outline-primary"
+                size="sm"
+                [loading]="exportingBackup()"
+                [disabled]="backupForm.invalid || e2eeStatus() !== 'ready'"
+                (clicked)="exportKeyBackup()"
+              />
+              <input
+                #backupFileInput
+                type="file"
+                class="d-none"
+                accept="application/json,.json"
+                (change)="onBackupFileSelected($event)"
+              />
+              <app-button
+                label="Restore Backup"
+                icon="fa-solid fa-upload"
+                variant="light"
+                size="sm"
+                [loading]="importingBackup()"
+                [disabled]="backupForm.invalid || e2eeStatus() !== 'ready'"
+                (clicked)="backupFileInput.click()"
+              />
+            </div>
+          </form>
+        </div>
+      </div>
     </div>
   </div>
 </div>

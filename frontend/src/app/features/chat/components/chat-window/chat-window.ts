@@ -13,8 +13,12 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
+import { IdentityMismatchAlert, SafetyNumberInfo } from '../../../../core/models/e2ee.model';
 import { User } from '../../../../core/models/user.model';
 import { AuthStateService } from '../../../../core/services/auth-state.service';
+import { EncryptionService } from '../../../../core/services/encryption.service';
+import { E2eeKeyStatus, KeyManagementService } from '../../../../core/services/key-management.service';
+import { ToastService } from '../../../../core/services/toast.service';
 import { AppButton } from '../../../../shared/components/app-button/app-button';
 import { AppInput } from '../../../../shared/components/app-input/app-input';
 import { Avatar } from '../../../../shared/components/avatar/avatar';
@@ -76,10 +80,18 @@ export class ChatWindow {
   readonly socketConnected: Signal<boolean>;
   readonly currentUserId: Signal<string>;
   readonly allOtherUsers: Signal<User[]>;
+  readonly e2eeStatus: Signal<E2eeKeyStatus>;
+  readonly identityMismatch: Signal<IdentityMismatchAlert | null>;
 
   readonly editingMessageId = signal<string | null>(null);
   readonly pendingDelete = signal<PendingMessageDelete | null>(null);
   readonly profileModalOpen = signal(false);
+  readonly safetyModalOpen = signal(false);
+  readonly loadingSafetyNumber = signal(false);
+  readonly verifyingSafetyNumber = signal(false);
+  readonly safetyNumberInfo = signal<SafetyNumberInfo | null>(null);
+  readonly safetyError = signal<string | null>(null);
+  readonly acceptingIdentityChange = signal(false);
 
   // Single open dropdown & WhatsApp-style multi-select / forward state
   readonly openMenuMessageId = signal<string | null>(null);
@@ -133,6 +145,9 @@ export class ChatWindow {
     private readonly userApi: UserApiService,
     private readonly chatApi: ChatApiService,
     private readonly chatSocket: ChatSocketService,
+    private readonly encryption: EncryptionService,
+    private readonly keyManagement: KeyManagementService,
+    private readonly toast: ToastService,
     private readonly destroyRef: DestroyRef
   ) {
     this.activeConversation = this.chatState.activeConversation;
@@ -144,6 +159,8 @@ export class ChatWindow {
     this.socketConnected = this.chatState.socketConnected;
     this.currentUserId = this.authState.currentUserId;
     this.allOtherUsers = this.userState.otherUsers;
+    this.e2eeStatus = this.keyManagement.keyStatus;
+    this.identityMismatch = this.keyManagement.identityMismatch;
 
     this.forwardSearchForm = this.fb.nonNullable.group({
       query: ['']
@@ -261,17 +278,10 @@ export class ChatWindow {
       return;
     }
 
-    const sentViaSocket = this.chatSocket.sendMessage({
-      conversationId: conv.id,
-      content
-    });
-
-    if (!sentViaSocket) {
-      this.chatApi
-        .sendMessage(conv.id, content)
-        .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe();
-    }
+    this.chatApi
+      .sendMessage(conv, content)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe();
   }
 
   onSendMedia(payload: MediaMessageSubmit): void {
@@ -281,7 +291,7 @@ export class ChatWindow {
     }
 
     this.chatApi
-      .sendMediaMessage(conv.id, payload.files, payload.content)
+      .sendMediaMessage(conv, payload.files, payload.content)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe();
   }
@@ -296,14 +306,81 @@ export class ChatWindow {
   }
 
   onSaveEdit(message: Message, content: string): void {
+    const conv = this.activeConversation();
+    if (!conv) {
+      return;
+    }
+
     this.chatApi
-      .editMessage(message.conversationId, message.id, content)
+      .editMessage(conv, message, content)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
           this.editingMessageId.set(null);
         }
       });
+  }
+
+  async openSafetyNumberModal(peerUserId: string): Promise<void> {
+    this.safetyModalOpen.set(true);
+    this.loadingSafetyNumber.set(true);
+    this.safetyError.set(null);
+    this.safetyNumberInfo.set(null);
+
+    try {
+      const info = await this.encryption.getSafetyNumber(peerUserId);
+      this.safetyNumberInfo.set(info);
+    } catch (err) {
+      this.safetyError.set(
+        err instanceof Error ? err.message : 'Unable to compute safety number for this contact.'
+      );
+    } finally {
+      this.loadingSafetyNumber.set(false);
+    }
+  }
+
+  closeSafetyNumberModal(): void {
+    this.safetyModalOpen.set(false);
+  }
+
+  async markSafetyNumberVerified(): Promise<void> {
+    const info = this.safetyNumberInfo();
+    if (!info || this.verifyingSafetyNumber()) {
+      return;
+    }
+
+    this.verifyingSafetyNumber.set(true);
+    try {
+      await this.encryption.confirmSafetyNumber(info);
+      this.safetyNumberInfo.set({ ...info, trustState: 'VERIFIED' });
+      this.toast.success('Contact encryption key marked as verified.');
+    } catch (err) {
+      this.toast.error(err instanceof Error ? err.message : 'Could not verify safety number.');
+    } finally {
+      this.verifyingSafetyNumber.set(false);
+    }
+  }
+
+  async acceptChangedIdentityKey(peerUserId: string): Promise<void> {
+    if (this.acceptingIdentityChange()) {
+      return;
+    }
+
+    this.acceptingIdentityChange.set(true);
+    try {
+      await this.encryption.acceptIdentityRotation(peerUserId);
+      this.toast.info('New identity key trusted. You can now resume encrypted chat.');
+      const conv = this.activeConversation();
+      if (conv) {
+        this.chatApi.getMessages(conv.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+      }
+    } catch (err) {
+      this.toast.error(
+        err instanceof Error ? err.message : 'Failed to accept rotated identity key.'
+      );
+    } finally {
+      this.acceptingIdentityChange.set(false);
+    }
   }
 
   onRequestDelete(message: Message, scope: DeleteMessageScope): void {
@@ -396,17 +473,17 @@ export class ChatWindow {
   }
 
   confirmForward(): void {
-    const messageIds = this.selectedMessages()
-      .filter((m) => !m.deletedForEveryone)
-      .map((m) => m.id);
+    const selected = this.selectedMessages().filter(
+      (m) => !m.deletedForEveryone && !m.decryptionError
+    );
     const targetUserIds = Array.from(this.forwardTargetUserIds());
 
-    if (messageIds.length === 0 || targetUserIds.length === 0) {
+    if (selected.length === 0 || targetUserIds.length === 0) {
       return;
     }
 
     this.chatApi
-      .forwardMessages(messageIds, targetUserIds)
+      .forwardMessages(selected, targetUserIds)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {

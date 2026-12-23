@@ -4,6 +4,7 @@ import { RouterOutlet } from '@angular/router';
 import { Navbar } from './core/components/navbar/navbar';
 import { AuthStateService } from './core/services/auth-state.service';
 import { AuthService } from './core/services/auth.service';
+import { EncryptionService } from './core/services/encryption.service';
 import { ChatSocketService } from './features/chat/services/chat-socket.service';
 import { ToastContainer } from './shared/components/toast-container/toast-container';
 
@@ -19,6 +20,7 @@ export class App implements OnInit {
     private readonly authState: AuthStateService,
     private readonly authService: AuthService,
     private readonly chatSocket: ChatSocketService,
+    private readonly encryption: EncryptionService,
     private readonly destroyRef: DestroyRef
   ) {
     effect(() => {
@@ -28,6 +30,7 @@ export class App implements OnInit {
           this.chatSocket.connect();
         } else {
           this.chatSocket.disconnect();
+          this.encryption.resetSessionMemory();
         }
       });
     });

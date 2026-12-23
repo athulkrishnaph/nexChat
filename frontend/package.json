@@ -18,7 +18,9 @@
     "@angular/platform-browser": "^21.2.0",
     "@angular/router": "^21.2.0",
     "@fortawesome/fontawesome-free": "^7.3.1",
+    "@open-e2ee/signal-protocol-sdk": "^15.3.0",
     "bootstrap": "^5.3.9",
+    "idb": "^8.0.4",
     "rxjs": "~7.8.0",
     "socket.io-client": "^4.8.4",
     "tslib": "^2.3.0"

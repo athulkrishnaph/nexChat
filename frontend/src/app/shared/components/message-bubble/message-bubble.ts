@@ -4,10 +4,13 @@ import {
   Input,
   OnChanges,
   Output,
-  SimpleChanges
+  SimpleChanges,
+  signal
 } from '@angular/core';
 import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { DeleteMessageScope, Message } from '../../../features/chat/models/chat.model';
+import { EncryptedAttachmentPointer } from '../../../core/models/e2ee.model';
+import { EncryptionService } from '../../../core/services/encryption.service';
+import { DeleteMessageScope, Message, MessageAttachment } from '../../../features/chat/models/chat.model';
 import { RelativeTimePipe } from '../../pipes/relative-time.pipe';
 import { noWhitespaceValidator } from '../../utilities/validators';
 import { AppButton } from '../app-button/app-button';
@@ -45,8 +48,12 @@ export class MessageBubble implements OnChanges {
   @Output() deleteRequested = new EventEmitter<DeleteMessageScope>();
 
   readonly editForm: FormGroup<EditMessageForm>;
+  readonly decryptedAttachmentUrls = signal<Record<string, string>>({});
 
-  constructor(private readonly fb: FormBuilder) {
+  constructor(
+    private readonly fb: FormBuilder,
+    private readonly encryption: EncryptionService
+  ) {
     this.editForm = this.fb.nonNullable.group({
       content: ['', [Validators.required, noWhitespaceValidator(), Validators.maxLength(2000)]]
     });
@@ -63,6 +70,7 @@ export class MessageBubble implements OnChanges {
     return (
       this.isOwn &&
       !this.message.deletedForEveryone &&
+      !this.message.decryptionError &&
       !this.message.pending &&
       this.message.content.trim().length > 0
     );
@@ -103,6 +111,13 @@ export class MessageBubble implements OnChanges {
     this.deleteRequested.emit(scope);
   }
 
+  resolveAttachmentUrl(item: MessageAttachment | EncryptedAttachmentPointer): string {
+    if (item.fileKey && item.iv) {
+      return this.decryptedAttachmentUrls()[item.url] ?? '';
+    }
+    return item.url;
+  }
+
   formatFileSize(bytes: number): string {
     if (bytes < 1024) {
       return `${bytes} B`;
@@ -117,6 +132,9 @@ export class MessageBubble implements OnChanges {
     if (changes['editing'] && this.editing) {
       this.menuClosed.emit();
       this.editForm.reset({ content: this.message.content });
+    }
+    if (changes['message']) {
+      void this.hydrateEncryptedAttachments();
     }
   }
 
@@ -143,5 +161,28 @@ export class MessageBubble implements OnChanges {
     }
 
     this.editSaved.emit(trimmed);
+  }
+
+  private async hydrateEncryptedAttachments(): Promise<void> {
+    const attachments = this.message.attachments ?? [];
+    for (const item of attachments) {
+      if (!item.fileKey || !item.iv) {
+        continue;
+      }
+      if (this.decryptedAttachmentUrls()[item.url]) {
+        continue;
+      }
+      try {
+        const objectUrl = await this.encryption.decryptAttachmentUrl(
+          item as EncryptedAttachmentPointer
+        );
+        this.decryptedAttachmentUrls.update((mapState) => ({
+          ...mapState,
+          [item.url]: objectUrl
+        }));
+      } catch {
+        // Leave attachment URL blank if decryption failed
+      }
+    }
   }
 }

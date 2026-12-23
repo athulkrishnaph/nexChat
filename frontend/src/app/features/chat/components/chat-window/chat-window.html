@@ -56,6 +56,18 @@
       </div>
 
       <div class="d-flex align-items-center gap-2">
+        @if (!conversation.isGroup && getOtherParticipant(conversation); as otherUser) {
+          <button
+            type="button"
+            class="btn btn-light btn-sm text-primary"
+            title="Verify E2EE Safety Number"
+            aria-label="Verify E2EE Safety Number"
+            (click)="openSafetyNumberModal(otherUser.id)"
+          >
+            <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
+          </button>
+        }
+
         <span
           class="badge rounded-pill small"
           [class.bg-success-subtle]="socketConnected()"
@@ -78,6 +90,37 @@
         </button>
       </div>
     </div>
+
+    @if (!conversation.isGroup && getOtherParticipant(conversation); as peer) {
+      @if (identityMismatch(); as mismatch) {
+        @if (mismatch.userId === peer.id) {
+          <div
+            class="alert alert-warning rounded-0 mb-0 py-2 px-3 small d-flex align-items-center justify-content-between gap-2"
+            role="alert"
+          >
+            <div>
+              <i class="fa-solid fa-triangle-exclamation me-2" aria-hidden="true"></i>
+              {{ mismatch.message }}
+            </div>
+            <div class="d-flex gap-2 flex-shrink-0">
+              <app-button
+                label="Verify"
+                variant="outline-secondary"
+                size="sm"
+                (clicked)="openSafetyNumberModal(peer.id)"
+              />
+              <app-button
+                label="Trust New Key"
+                variant="danger"
+                size="sm"
+                [loading]="acceptingIdentityChange()"
+                (clicked)="acceptChangedIdentityKey(peer.id)"
+              />
+            </div>
+          </div>
+        }
+      }
+    }
 
     <div #messagesViewport class="messages-viewport flex-grow-1 overflow-y-auto p-3 p-md-4">
       @if (loadingMessages() && messages().length === 0) {
@@ -269,6 +312,63 @@
       </div>
     </div>
   </app-modal>
+
+  @if (!conversation.isGroup && getOtherParticipant(conversation); as otherUser) {
+    <app-modal
+      [open]="safetyModalOpen()"
+      title="End-to-End Encryption Verification"
+      (closed)="closeSafetyNumberModal()"
+    >
+      @if (loadingSafetyNumber()) {
+        <app-loader message="Computing Signal Protocol safety number..." />
+      } @else if (safetyError(); as err) {
+        <div class="alert alert-danger small mb-0">{{ err }}</div>
+      } @else if (safetyNumberInfo(); as safety) {
+        <div class="small">
+          <div class="d-flex align-items-center justify-content-between mb-3">
+            <span class="text-muted">Security status with <strong>{{ otherUser.name }}</strong></span>
+            @if (safety.trustState === 'VERIFIED') {
+              <span class="badge bg-success-subtle text-success rounded-pill">
+                <i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i>
+                Verified
+              </span>
+            } @else {
+              <span class="badge bg-secondary-subtle text-secondary rounded-pill">
+                Unverified (TOFU)
+              </span>
+            }
+          </div>
+
+          <p class="text-muted mb-2">
+            Compare this 60-digit safety number with {{ otherUser.name }} out-of-band to verify no man-in-the-middle interception is present:
+          </p>
+
+          <div class="bg-light border rounded-3 p-3 font-monospace text-center fw-semibold mb-3 user-select-all">
+            {{ safety.numeric }}
+          </div>
+
+          <div class="text-muted">
+            Key commitment: <span class="font-monospace">{{ safety.fingerprintHex.slice(0, 24) }}...</span>
+          </div>
+        </div>
+      }
+
+      <div modal-footer class="w-100 d-flex justify-content-between align-items-center gap-2">
+        <app-button label="Close" variant="light" size="sm" (clicked)="closeSafetyNumberModal()" />
+        @if (safetyNumberInfo(); as safety) {
+          @if (safety.trustState !== 'VERIFIED') {
+            <app-button
+              label="Mark as Verified"
+              icon="fa-solid fa-shield-halved"
+              size="sm"
+              [loading]="verifyingSafetyNumber()"
+              (clicked)="markSafetyNumberVerified()"
+            />
+          }
+        }
+      </div>
+    </app-modal>
+  }
 
   <app-confirmation-dialog
     [open]="!!pendingDelete()"

@@ -1,25 +1,37 @@
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../../middleware/auth.middleware';
+import { ApiError } from '../../utils/api-error';
 import { asyncHandler } from '../../utils/async-handler';
+import * as chatService from './chat.service';
 import {
   emitConversationDeleted,
+  emitEncryptedDeliveries,
+  emitEncryptedMessageUpdated,
   emitMessageDeleted,
-  emitMessageUpdated,
-  emitNewMessage,
   emitReadReceipt
 } from './chat.socket';
-import * as chatService from './chat.service';
 import {
   BulkDeleteMessagesInput,
   CreateConversationInput,
-  EditMessageInput,
-  ForwardMessagesInput,
-  SendMessageInput
+  EditEncryptedMessageInput,
+  SendEncryptedMessageInput
 } from './chat.validation';
+
+const parseDeviceId = (req: AuthenticatedRequest): number | undefined => {
+  const raw = req.query.deviceId ?? req.headers['x-device-id'];
+  if (raw === undefined) {
+    return undefined;
+  }
+  const num = Number(raw);
+  return Number.isInteger(num) && num >= 1 ? num : undefined;
+};
 
 export const getConversations = asyncHandler(
   async (req: AuthenticatedRequest, res: Response) => {
-    const conversations = await chatService.getUserConversations(req.userId!);
+    const conversations = await chatService.getUserConversations(
+      req.userId!,
+      parseDeviceId(req)
+    );
     res.status(200).json({ conversations });
   }
 );
@@ -28,56 +40,66 @@ export const createOrGetConversation = asyncHandler(
   async (req: AuthenticatedRequest, res: Response) => {
     const conversation = await chatService.createOrGetConversation(
       req.userId!,
-      req.body as CreateConversationInput
+      req.body as CreateConversationInput,
+      parseDeviceId(req)
     );
     res.status(200).json({ conversation });
   }
 );
 
 export const getMessages = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-  const messages = await chatService.getMessages(String(req.params.id), req.userId!);
+  const conversationId = String(req.params.conversationId ?? req.params.id);
+  const messages = await chatService.getMessages(
+    conversationId,
+    req.userId!,
+    parseDeviceId(req)
+  );
   res.status(200).json({ messages });
 });
 
 export const sendMessage = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-  const { content } = req.body as SendMessageInput;
-  const { message, participantIds } = await chatService.createMessage(
-    String(req.params.id),
+  const body = req.body as SendEncryptedMessageInput;
+  const conversationId = String(req.params.id ?? body.conversationId ?? '');
+  if (!conversationId) {
+    throw new ApiError(400, 'conversationId is required.');
+  }
+
+  const { message, deliveries, participantIds } = await chatService.createEncryptedMessage(
+    conversationId,
     req.userId!,
-    content
+    body
   );
 
-  emitNewMessage(participantIds, message);
+  emitEncryptedDeliveries(deliveries, participantIds);
   res.status(201).json({ message });
 });
 
-export const sendAttachments = asyncHandler(
+export const uploadEncryptedAttachment = asyncHandler(
   async (req: AuthenticatedRequest, res: Response) => {
-    const files = (req.files as Express.Multer.File[] | undefined) ?? [];
-    const content = typeof req.body?.content === 'string' ? req.body.content : '';
+    const file = req.file;
+    if (!file) {
+      throw new ApiError(400, 'Encrypted file payload is required.');
+    }
 
-    const { message, participantIds } = await chatService.createMediaMessage(
+    const attachment = await chatService.uploadEncryptedAttachmentBlob(
       String(req.params.id),
       req.userId!,
-      files,
-      content
+      file
     );
 
-    emitNewMessage(participantIds, message);
-    res.status(201).json({ message });
+    res.status(201).json({ attachment });
   }
 );
 
 export const editMessage = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-  const { content } = req.body as EditMessageInput;
-  const { message, participantIds } = await chatService.editMessage(
+  const { message, deliveries } = await chatService.editEncryptedMessage(
     String(req.params.id),
     String(req.params.messageId),
     req.userId!,
-    content
+    req.body as EditEncryptedMessageInput
   );
 
-  emitMessageUpdated(participantIds, message);
+  emitEncryptedMessageUpdated(deliveries);
   res.status(200).json({ message });
 });
 
@@ -89,13 +111,15 @@ export const deleteMessage = asyncHandler(async (req: AuthenticatedRequest, res:
     String(req.params.id),
     String(req.params.messageId),
     req.userId!,
-    scope
+    scope,
+    parseDeviceId(req)
   );
 
   if (result.scope === 'everyone') {
     emitMessageDeleted(result.participantIds, {
       conversationId: result.conversationId,
       messageId: result.messageId,
+      clientMessageId: result.clientMessageId,
       scope: 'everyone',
       message: result.message
     });
@@ -103,6 +127,7 @@ export const deleteMessage = asyncHandler(async (req: AuthenticatedRequest, res:
       scope: 'everyone',
       conversationId: result.conversationId,
       messageId: result.messageId,
+      clientMessageId: result.clientMessageId,
       message: result.message
     });
     return;
@@ -118,15 +143,17 @@ export const bulkDeleteMessages = asyncHandler(
       String(req.params.id),
       messageIds,
       req.userId!,
-      scope
+      scope,
+      parseDeviceId(req)
     );
 
     if (result.scope === 'everyone') {
       for (const msg of result.messages) {
-        const msgId = String((msg as Record<string, unknown>).id);
+        const msgObj = msg as Record<string, unknown>;
         emitMessageDeleted(result.participantIds, {
           conversationId: result.conversationId,
-          messageId: msgId,
+          messageId: String(msgObj.id),
+          clientMessageId: msgObj.clientMessageId ? String(msgObj.clientMessageId) : undefined,
           scope: 'everyone',
           message: msg
         });
@@ -134,26 +161,6 @@ export const bulkDeleteMessages = asyncHandler(
     }
 
     res.status(200).json(result);
-  }
-);
-
-export const forwardMessages = asyncHandler(
-  async (req: AuthenticatedRequest, res: Response) => {
-    const { messageIds, targetUserIds } = req.body as ForwardMessagesInput;
-    const result = await chatService.forwardMessages(
-      req.userId!,
-      messageIds,
-      targetUserIds
-    );
-
-    for (const evt of result.emittedEvents) {
-      emitNewMessage(evt.participantIds, evt.message);
-    }
-
-    res.status(201).json({
-      conversations: result.conversations,
-      forwardedCount: result.forwardedCount
-    });
   }
 );
 

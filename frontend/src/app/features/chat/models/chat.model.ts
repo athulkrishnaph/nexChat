@@ -1,3 +1,10 @@
+import {
+  DecryptedMessagePayload,
+  EncryptedAttachmentPointer,
+  EncryptedProtocolHeader,
+  RegisteredDevice,
+  WireMessageType
+} from '../../../core/models/e2ee.model';
 import { User } from '../../../core/models/user.model';
 
 export type DeleteMessageScope = 'me' | 'everyone';
@@ -10,14 +17,28 @@ export interface MessageAttachment {
   name: string;
   mimeType: string;
   size: number;
+  fileKey?: string;
+  iv?: string;
 }
 
 export interface Message {
   id: string;
   conversationId: string;
+  clientMessageId?: string;
   sender: User | string;
+  senderId?: string;
+  recipientId?: string;
+  senderDeviceId?: number;
+  recipientDeviceId?: number;
+  ciphertext?: string;
+  protocolHeader?: EncryptedProtocolHeader;
+  messageType?: WireMessageType;
+  /** Decrypted message text populated strictly client-side (never sent to or read by server). */
   content: string;
-  attachments?: MessageAttachment[];
+  attachments?: (MessageAttachment | EncryptedAttachmentPointer)[];
+  decryptedPayload?: DecryptedMessagePayload;
+  decryptionError?: boolean;
+  decryptionErrorReason?: string;
   read: boolean;
   readBy?: string[];
   edited?: boolean;
@@ -48,11 +69,6 @@ export interface CreateConversationPayload {
   name?: string;
 }
 
-export interface SendMessagePayload {
-  conversationId: string;
-  content: string;
-}
-
 export interface TypingEventPayload {
   conversationId: string;
   userId: string;
@@ -73,6 +89,7 @@ export interface ReadReceiptEventPayload {
 export interface MessageDeletedEventPayload {
   conversationId: string;
   messageId: string;
+  clientMessageId?: string;
   scope: DeleteMessageScope;
   message?: Message;
   lastMessage?: Message | null;
@@ -89,6 +106,16 @@ export interface ConversationDeletedEventPayload {
 export interface UserActivityStatusEventPayload {
   userId: string;
   showActivityStatus: boolean;
+}
+
+export interface DeviceRevokedEventPayload {
+  userId: string;
+  deviceId: number;
+}
+
+export interface UserDevicesUpdatedEventPayload {
+  userId: string;
+  devices?: RegisteredDevice[];
 }
 
 export interface BulkDeleteMessagesResponse {
