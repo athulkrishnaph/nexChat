@@ -12,7 +12,7 @@ import {
   signal
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
+import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { IdentityMismatchAlert, SafetyNumberInfo } from '../../../../core/models/e2ee.model';
 import { User } from '../../../../core/models/user.model';
 import { AuthStateService } from '../../../../core/services/auth-state.service';
@@ -28,7 +28,9 @@ import { Loader } from '../../../../shared/components/loader/loader';
 import { MessageBubble } from '../../../../shared/components/message-bubble/message-bubble';
 import { Modal } from '../../../../shared/components/modal/modal';
 import { StatusIndicator } from '../../../../shared/components/status-indicator/status-indicator';
+import { ValidationMessage } from '../../../../shared/components/validation-message/validation-message';
 import { RelativeTimePipe } from '../../../../shared/pipes/relative-time.pipe';
+import { noWhitespaceValidator } from '../../../../shared/utilities/validators';
 import { UserApiService } from '../../../users/services/user-api.service';
 import { UserStateService } from '../../../users/stores/user-state.service';
 import { Conversation, DeleteMessageScope, Message } from '../../models/chat.model';
@@ -46,6 +48,15 @@ interface ForwardSearchForm {
   query: FormControl<string>;
 }
 
+interface GroupEditForm {
+  name: FormControl<string>;
+  description: FormControl<string>;
+  icon: FormControl<string>;
+}
+
+const MAX_GROUP_ICON_BYTES = 5 * 1024 * 1024;
+const ALLOWED_GROUP_ICON_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+
 @Component({
   selector: 'app-chat-window',
   standalone: true,
@@ -61,6 +72,7 @@ interface ForwardSearchForm {
     EmptyState,
     Modal,
     ConfirmationDialog,
+    ValidationMessage,
     RelativeTimePipe
   ],
   templateUrl: './chat-window.html',
@@ -86,10 +98,18 @@ export class ChatWindow {
   readonly editingMessageId = signal<string | null>(null);
   readonly pendingDelete = signal<PendingMessageDelete | null>(null);
   readonly profileModalOpen = signal(false);
+  readonly groupMembersModalOpen = signal(false);
+  readonly savingGroupInfo = signal(false);
+  readonly uploadingGroupIcon = signal(false);
+  readonly addingMembers = signal(false);
+  readonly addMemberSearchQuery = signal('');
+  readonly addMemberIds = signal<Set<string>>(new Set());
+  readonly busyMemberId = signal<string | null>(null);
   readonly safetyModalOpen = signal(false);
   readonly loadingSafetyNumber = signal(false);
   readonly verifyingSafetyNumber = signal(false);
   readonly safetyNumberInfo = signal<SafetyNumberInfo | null>(null);
+  readonly safetyPeerName = signal<string>('Contact');
   readonly safetyError = signal<string | null>(null);
   readonly acceptingIdentityChange = signal(false);
 
@@ -101,6 +121,8 @@ export class ChatWindow {
   readonly forwardSearchQuery = signal('');
   readonly forwardTargetUserIds = signal<Set<string>>(new Set());
   readonly forwardSearchForm: FormGroup<ForwardSearchForm>;
+  readonly groupEditForm: FormGroup<GroupEditForm>;
+  readonly addMemberSearchForm: FormGroup<ForwardSearchForm>;
 
   readonly selectedCount = computed(() => this.selectedMessageIds().size);
 
@@ -135,6 +157,39 @@ export class ChatWindow {
     );
   });
 
+  readonly isCurrentUserGroupCreator = computed<boolean>(() => {
+    const conv = this.activeConversation();
+    const myId = this.currentUserId();
+    return Boolean(conv?.isGroup && conv.createdBy === myId);
+  });
+
+  readonly isCurrentUserGroupAdmin = computed<boolean>(() => {
+    const conv = this.activeConversation();
+    const myId = this.currentUserId();
+    if (!conv?.isGroup) {
+      return false;
+    }
+    return conv.createdBy === myId || (conv.admins ?? []).includes(myId);
+  });
+
+  readonly addMemberCandidates = computed<User[]>(() => {
+    const conv = this.activeConversation();
+    if (!conv?.isGroup) {
+      return [];
+    }
+    const existingIds = new Set(conv.participants.map((p) => p.id));
+    const q = this.addMemberSearchQuery().trim().toLowerCase();
+    return this.allOtherUsers().filter((u) => {
+      if (existingIds.has(u.id)) {
+        return false;
+      }
+      if (!q) {
+        return true;
+      }
+      return u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
+    });
+  });
+
   private lastConversationId: string | null = null;
 
   constructor(
@@ -166,9 +221,26 @@ export class ChatWindow {
       query: ['']
     });
 
+    this.groupEditForm = this.fb.nonNullable.group({
+      name: [
+        '',
+        [Validators.required, Validators.minLength(2), Validators.maxLength(80), noWhitespaceValidator()]
+      ],
+      description: ['', [Validators.maxLength(240)]],
+      icon: ['', [Validators.maxLength(500)]]
+    });
+
+    this.addMemberSearchForm = this.fb.nonNullable.group({
+      query: ['']
+    });
+
     this.forwardSearchForm.controls.query.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((value) => this.forwardSearchQuery.set(value));
+
+    this.addMemberSearchForm.controls.query.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((value) => this.addMemberSearchQuery.set(value));
 
     effect(() => {
       const convId = this.activeConversation()?.id ?? null;
@@ -272,6 +344,200 @@ export class ChatWindow {
     this.profileModalOpen.set(false);
   }
 
+  openGroupMembersModal(): void {
+    const conv = this.activeConversation();
+    if (!conv?.isGroup) {
+      return;
+    }
+
+    this.groupEditForm.reset({
+      name: conv.name ?? '',
+      description: conv.description ?? '',
+      icon: conv.icon ?? ''
+    });
+    this.addMemberSearchForm.reset({ query: '' });
+    this.addMemberSearchQuery.set('');
+    this.addMemberIds.set(new Set());
+    this.groupMembersModalOpen.set(true);
+
+    if (this.allOtherUsers().length === 0) {
+      this.userApi.getUsers().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+    }
+  }
+
+  closeGroupMembersModal(): void {
+    this.groupMembersModalOpen.set(false);
+    this.addMemberIds.set(new Set());
+  }
+
+  isMemberCreator(userId: string): boolean {
+    const conv = this.activeConversation();
+    return Boolean(conv?.isGroup && conv.createdBy === userId);
+  }
+
+  isMemberAdmin(userId: string): boolean {
+    const conv = this.activeConversation();
+    if (!conv?.isGroup) {
+      return false;
+    }
+    return conv.createdBy === userId || (conv.admins ?? []).includes(userId);
+  }
+
+  canToggleAdmin(userId: string): boolean {
+    const conv = this.activeConversation();
+    return Boolean(
+      this.isCurrentUserGroupCreator() && conv?.createdBy && userId !== conv.createdBy
+    );
+  }
+
+  canRemoveMember(userId: string): boolean {
+    if (!this.isCurrentUserGroupAdmin() || userId === this.currentUserId()) {
+      return false;
+    }
+    if (this.isMemberCreator(userId)) {
+      return false;
+    }
+    return this.isCurrentUserGroupCreator() || !this.isMemberAdmin(userId);
+  }
+
+  saveGroupInfo(): void {
+    const conv = this.activeConversation();
+    if (!conv?.isGroup || !this.isCurrentUserGroupAdmin() || this.groupEditForm.invalid) {
+      this.groupEditForm.markAllAsTouched();
+      return;
+    }
+
+    const raw = this.groupEditForm.getRawValue();
+    this.savingGroupInfo.set(true);
+    this.chatApi
+      .updateGroupInfo(conv.id, {
+        name: raw.name.trim(),
+        description: raw.description.trim(),
+        icon: raw.icon.trim()
+      })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.savingGroupInfo.set(false);
+          this.groupEditForm.markAsPristine();
+        },
+        error: () => {
+          this.savingGroupInfo.set(false);
+        }
+      });
+  }
+
+  onGroupIconSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+
+    const conv = this.activeConversation();
+    if (!file || !conv?.isGroup || !this.isCurrentUserGroupAdmin()) {
+      return;
+    }
+    if (!ALLOWED_GROUP_ICON_TYPES.includes(file.type)) {
+      this.toast.error('Please choose a JPG, PNG, WebP, or GIF image.');
+      return;
+    }
+    if (file.size > MAX_GROUP_ICON_BYTES) {
+      this.toast.error('Group icon must be 5 MB or smaller.');
+      return;
+    }
+
+    this.uploadingGroupIcon.set(true);
+    this.chatApi
+      .uploadGroupIcon(conv.id, file)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (updated) => {
+          this.uploadingGroupIcon.set(false);
+          this.groupEditForm.controls.icon.setValue(updated.icon ?? '');
+          this.groupEditForm.controls.icon.markAsPristine();
+        },
+        error: () => {
+          this.uploadingGroupIcon.set(false);
+        }
+      });
+  }
+
+  toggleAddMember(userId: string): void {
+    this.addMemberIds.update((current) => {
+      const next = new Set(current);
+      if (next.has(userId)) {
+        next.delete(userId);
+      } else {
+        next.add(userId);
+      }
+      return next;
+    });
+  }
+
+  submitAddMembers(): void {
+    const conv = this.activeConversation();
+    const memberIds = Array.from(this.addMemberIds());
+    if (!conv?.isGroup || !this.isCurrentUserGroupAdmin() || memberIds.length === 0) {
+      return;
+    }
+
+    this.addingMembers.set(true);
+    this.chatApi
+      .addGroupMembers(conv.id, memberIds)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.addingMembers.set(false);
+          this.addMemberIds.set(new Set());
+          this.addMemberSearchForm.reset({ query: '' });
+          this.addMemberSearchQuery.set('');
+        },
+        error: () => {
+          this.addingMembers.set(false);
+        }
+      });
+  }
+
+  removeGroupMember(memberId: string): void {
+    const conv = this.activeConversation();
+    if (!conv?.isGroup || !this.canRemoveMember(memberId) || this.busyMemberId()) {
+      return;
+    }
+
+    this.busyMemberId.set(memberId);
+    this.chatApi
+      .removeGroupMember(conv.id, memberId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.busyMemberId.set(null);
+        },
+        error: () => {
+          this.busyMemberId.set(null);
+        }
+      });
+  }
+
+  toggleMemberAdmin(memberId: string): void {
+    const conv = this.activeConversation();
+    if (!conv?.isGroup || !this.canToggleAdmin(memberId) || this.busyMemberId()) {
+      return;
+    }
+
+    const nextAdminState = !this.isMemberAdmin(memberId);
+    this.busyMemberId.set(memberId);
+    this.chatApi
+      .updateGroupAdmin(conv.id, memberId, nextAdminState)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.busyMemberId.set(null);
+        },
+        error: () => {
+          this.busyMemberId.set(null);
+        }
+      });
+  }
+
   onSendMessage(content: string): void {
     const conv = this.activeConversation();
     if (!conv) {
@@ -321,7 +587,8 @@ export class ChatWindow {
       });
   }
 
-  async openSafetyNumberModal(peerUserId: string): Promise<void> {
+  async openSafetyNumberModal(peerUserId: string, peerName?: string): Promise<void> {
+    this.safetyPeerName.set(peerName || 'Contact');
     this.safetyModalOpen.set(true);
     this.loadingSafetyNumber.set(true);
     this.safetyError.set(null);

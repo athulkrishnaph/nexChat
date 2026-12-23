@@ -1,15 +1,25 @@
 <div class="conversation-sidebar d-flex flex-column h-100 bg-white border-end">
   <div class="p-3 border-bottom">
-    <div class="d-flex align-items-center justify-content-between mb-3">
+    <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
       <h2 class="h6 fw-bold text-dark mb-0">Messages</h2>
-      <a routerLink="/users" class="text-decoration-none">
+      <div class="d-flex align-items-center gap-1">
         <app-button
-          label="New Chat"
-          icon="fa-solid fa-plus"
-          variant="outline-primary"
+          label="Group"
+          icon="fa-solid fa-users"
+          variant="outline-secondary"
           size="sm"
+          [hideLabelOnMobile]="true"
+          (clicked)="openGroupModal()"
         />
-      </a>
+        <a routerLink="/users" class="text-decoration-none">
+          <app-button
+            label="New Chat"
+            icon="fa-solid fa-plus"
+            variant="outline-primary"
+            size="sm"
+          />
+        </a>
+      </div>
     </div>
 
     <form [formGroup]="searchForm" (ngSubmit)="$event.preventDefault()">
@@ -46,8 +56,11 @@
 
           <div class="min-w-0 flex-grow-1">
             <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
-              <span class="fw-semibold text-dark text-truncate small">
-                {{ getTitle(conv) }}
+              <span class="fw-semibold text-dark text-truncate small d-flex align-items-center gap-1">
+                @if (conv.isGroup) {
+                  <i class="fa-solid fa-users text-primary group-badge-icon" aria-hidden="true"></i>
+                }
+                <span class="text-truncate">{{ getTitle(conv) }}</span>
               </span>
               <span class="text-muted flex-shrink-0 time-label">
                 {{ (conv.lastMessage?.createdAt || conv.updatedAt) | relativeTime }}
@@ -81,9 +94,130 @@
         <app-empty-state
           icon="fa-regular fa-comment-dots"
           title="No conversations"
-          description="Find someone in the People directory to start your first conversation."
+          description="Start a 1-to-1 chat from People directory or click Group above to start an encrypted group chat."
         />
       }
     }
   </div>
 </div>
+
+<app-modal
+  [open]="groupModalOpen()"
+  title="Create Encrypted Group"
+  (closed)="closeGroupModal()"
+>
+  <form [formGroup]="groupForm" (ngSubmit)="submitCreateGroup()" novalidate>
+    <div class="d-flex align-items-center gap-3 mb-3">
+      <app-avatar
+        [name]="groupForm.controls.name.value || 'Group'"
+        [src]="previewGroupIcon"
+        size="lg"
+      />
+      <div>
+        <input
+          #createGroupIconInput
+          type="file"
+          class="d-none"
+          accept="image/jpeg,image/png,image/webp,image/gif"
+          (change)="onGroupIconSelected($event)"
+        />
+        <app-button
+          label="Upload Group Icon"
+          icon="fa-solid fa-cloud-arrow-up"
+          variant="outline-primary"
+          size="sm"
+          (clicked)="createGroupIconInput.click()"
+        />
+        <div class="small text-muted mt-1">Optional image (max 5 MB) or paste URL below</div>
+      </div>
+    </div>
+
+    <div class="mb-2">
+      <app-input
+        [control]="groupForm.controls.name"
+        label="Group Name"
+        fieldName="Group Name"
+        placeholder="e.g. Product Team"
+        icon="fa-solid fa-users"
+      />
+    </div>
+
+    <div class="mb-2">
+      <app-input
+        [control]="groupForm.controls.icon"
+        label="Group Icon URL (optional)"
+        fieldName="Group Icon URL"
+        type="url"
+        placeholder="https://example.com/group-icon.png"
+        icon="fa-regular fa-image"
+      />
+    </div>
+
+    <div class="mb-3">
+      <label for="create-group-desc" class="form-label fw-medium small text-secondary mb-1">
+        Description (optional)
+      </label>
+      <textarea
+        id="create-group-desc"
+        rows="2"
+        class="form-control form-control-sm"
+        formControlName="description"
+        placeholder="What is this group about?"
+      ></textarea>
+      <div class="d-flex justify-content-between mt-1">
+        <app-validation-message [control]="groupForm.controls.description" fieldName="Description" />
+        <span class="small text-muted ms-auto">
+          {{ groupForm.controls.description.value.length }}/240
+        </span>
+      </div>
+    </div>
+
+    <div class="mb-2">
+      <app-input
+        [control]="groupForm.controls.memberSearch"
+        type="search"
+        label="Add Members"
+        placeholder="Search teammates..."
+        icon="fa-solid fa-magnifying-glass"
+        fieldName="Search"
+      />
+    </div>
+
+    <div class="group-member-list overflow-y-auto mt-2">
+      @for (user of filteredGroupCandidates(); track user.id) {
+        <label class="group-member-item d-flex align-items-center justify-content-between gap-3 p-2 rounded-3 cursor-pointer">
+          <div class="d-flex align-items-center gap-2 min-w-0">
+            <app-avatar [name]="user.name" [src]="user.avatar" size="sm" />
+            <div class="min-w-0">
+              <div class="fw-semibold small text-dark text-truncate">{{ user.name }}</div>
+              <div class="small text-muted text-truncate">{{ user.email }}</div>
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            class="form-check-input flex-shrink-0"
+            [checked]="selectedMemberIds().has(user.id)"
+            (change)="toggleGroupMember(user.id)"
+          />
+        </label>
+      } @empty {
+        <div class="text-center text-muted small py-3">No teammates found.</div>
+      }
+    </div>
+  </form>
+
+  <div modal-footer class="w-100 d-flex justify-content-between align-items-center gap-2">
+    <span class="small text-muted">{{ selectedMemberIds().size }} selected</span>
+    <div class="d-flex gap-2">
+      <app-button label="Cancel" variant="light" size="sm" (clicked)="closeGroupModal()" />
+      <app-button
+        label="Create Group"
+        icon="fa-solid fa-users"
+        size="sm"
+        [loading]="creatingGroup()"
+        [disabled]="!canCreateGroup"
+        (clicked)="submitCreateGroup()"
+      />
+    </div>
+  </div>
+</app-modal>

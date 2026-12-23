@@ -4,6 +4,10 @@ export interface IConversation extends Document {
   participants: Types.ObjectId[];
   isGroup: boolean;
   name?: string;
+  description?: string;
+  icon?: string;
+  createdBy?: Types.ObjectId;
+  admins: Types.ObjectId[];
   lastMessage?: Types.ObjectId | null;
   deletedFor: Types.ObjectId[];
   createdAt: Date;
@@ -28,6 +32,26 @@ const conversationSchema = new Schema<IConversation>(
       trim: true,
       maxlength: 80
     },
+    description: {
+      type: String,
+      trim: true,
+      maxlength: 240,
+      default: ''
+    },
+    icon: {
+      type: String,
+      trim: true
+    },
+    createdBy: {
+      type: Schema.Types.ObjectId,
+      ref: 'User'
+    },
+    admins: [
+      {
+        type: Schema.Types.ObjectId,
+        ref: 'User'
+      }
+    ],
     lastMessage: {
       type: Schema.Types.ObjectId,
       ref: 'Message',
@@ -49,6 +73,12 @@ const conversationSchema = new Schema<IConversation>(
         if (ret._id !== undefined) {
           ret.id = String(ret._id);
           delete ret._id;
+        }
+        if (ret.createdBy !== undefined && ret.createdBy !== null) {
+          ret.createdBy = String(ret.createdBy);
+        }
+        if (Array.isArray(ret.admins)) {
+          ret.admins = ret.admins.map(String);
         }
         delete ret.deletedFor;
         return ret;

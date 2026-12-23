@@ -24,7 +24,8 @@ import {
   Conversation,
   DeleteMessageScope,
   Message,
-  MessageDeletedEventPayload
+  MessageDeletedEventPayload,
+  UpdateGroupPayload
 } from '../models/chat.model';
 import { ChatStateService } from '../stores/chat-state.service';
 
@@ -98,6 +99,153 @@ export class ChatApiService {
         }),
         catchError((err: unknown) => {
           const message = this.extractError(err, 'Failed to open conversation.');
+          this.toast.error(message);
+          return throwError(() => new Error(message));
+        })
+      );
+  }
+
+  createGroupConversation(
+    name: string,
+    participantIds: string[],
+    description = '',
+    icon = ''
+  ): Observable<Conversation> {
+    this.chatState.setError(null);
+
+    const deviceId = this.encryption.currentDeviceId;
+    let params = new HttpParams();
+    if (deviceId) {
+      params = params.set('deviceId', String(deviceId));
+    }
+
+    return this.http
+      .post<{ conversation: Conversation }>(
+        this.apiBase,
+        {
+          isGroup: true,
+          name: name.trim(),
+          description: description.trim(),
+          icon: icon.trim() || undefined,
+          participantIds
+        },
+        { params }
+      )
+      .pipe(
+        map((res) => res.conversation),
+        tap((conversation) => {
+          this.chatState.upsertConversation(conversation);
+          this.toast.success(`Group "${conversation.name}" created.`);
+        }),
+        catchError((err: unknown) => {
+          const message = this.extractError(err, 'Failed to create group chat.');
+          this.toast.error(message);
+          return throwError(() => new Error(message));
+        })
+      );
+  }
+
+  updateGroupInfo(conversationId: string, payload: UpdateGroupPayload): Observable<Conversation> {
+    return this.http
+      .patch<{ conversation: Conversation }>(`${this.apiBase}/${conversationId}/group`, payload)
+      .pipe(
+        map((res) => res.conversation),
+        switchMap((conversation) => from(this.decryptSingleConversationPreview(conversation))),
+        tap((conversation) => {
+          this.chatState.upsertConversation(conversation);
+          this.toast.success('Group details updated.');
+        }),
+        catchError((err: unknown) => {
+          const message = this.extractError(err, 'Failed to update group details.');
+          this.toast.error(message);
+          return throwError(() => new Error(message));
+        })
+      );
+  }
+
+  uploadGroupIcon(conversationId: string, file: File): Observable<Conversation> {
+    const formData = new FormData();
+    formData.append('icon', file);
+
+    return this.http
+      .post<{ conversation: Conversation }>(
+        `${this.apiBase}/${conversationId}/group/icon`,
+        formData
+      )
+      .pipe(
+        map((res) => res.conversation),
+        switchMap((conversation) => from(this.decryptSingleConversationPreview(conversation))),
+        tap((conversation) => {
+          this.chatState.upsertConversation(conversation);
+          this.toast.success('Group icon updated.');
+        }),
+        catchError((err: unknown) => {
+          const message = this.extractError(err, 'Failed to upload group icon.');
+          this.toast.error(message);
+          return throwError(() => new Error(message));
+        })
+      );
+  }
+
+  addGroupMembers(conversationId: string, memberIds: string[]): Observable<Conversation> {
+    return this.http
+      .post<{ conversation: Conversation }>(`${this.apiBase}/${conversationId}/group/members`, {
+        memberIds
+      })
+      .pipe(
+        map((res) => res.conversation),
+        switchMap((conversation) => from(this.decryptSingleConversationPreview(conversation))),
+        tap((conversation) => {
+          this.chatState.upsertConversation(conversation);
+          this.toast.success('Members added to group.');
+        }),
+        catchError((err: unknown) => {
+          const message = this.extractError(err, 'Failed to add members.');
+          this.toast.error(message);
+          return throwError(() => new Error(message));
+        })
+      );
+  }
+
+  removeGroupMember(conversationId: string, memberId: string): Observable<Conversation> {
+    return this.http
+      .delete<{ conversation: Conversation }>(
+        `${this.apiBase}/${conversationId}/group/members/${memberId}`
+      )
+      .pipe(
+        map((res) => res.conversation),
+        switchMap((conversation) => from(this.decryptSingleConversationPreview(conversation))),
+        tap((conversation) => {
+          this.chatState.upsertConversation(conversation);
+          this.toast.info('Member removed from group.');
+        }),
+        catchError((err: unknown) => {
+          const message = this.extractError(err, 'Failed to remove member.');
+          this.toast.error(message);
+          return throwError(() => new Error(message));
+        })
+      );
+  }
+
+  updateGroupAdmin(
+    conversationId: string,
+    memberId: string,
+    isAdmin: boolean
+  ): Observable<Conversation> {
+    return this.http
+      .patch<{ conversation: Conversation }>(
+        `${this.apiBase}/${conversationId}/group/admins/${memberId}`,
+        { isAdmin }
+      )
+      .pipe(
+        map((res) => res.conversation),
+        switchMap((conversation) => from(this.decryptSingleConversationPreview(conversation))),
+        tap((conversation) => {
+          this.chatState.upsertConversation(conversation);
+          this.toast.success(isAdmin ? 'Member promoted to Admin.' : 'Admin role removed.');
+        }),
+        catchError((err: unknown) => {
+          const message = this.extractError(err, 'Failed to update admin role.');
           this.toast.error(message);
           return throwError(() => new Error(message));
         })

@@ -40,18 +40,28 @@
             </div>
           </button>
         } @else {
-          <app-avatar
-            [name]="getConversationTitle(conversation)"
-            [src]="getOtherParticipant(conversation)?.avatar"
-            size="md"
-          />
+          <button
+            type="button"
+            class="chat-user-link btn btn-link p-0 border-0 d-flex align-items-center gap-2 min-w-0 text-decoration-none text-dark text-start"
+            title="View group info & members"
+            (click)="openGroupMembersModal()"
+          >
+            <app-avatar
+              [name]="getConversationTitle(conversation)"
+              [src]="conversation.icon"
+              size="md"
+            />
 
-          <div class="min-w-0">
-            <div class="fw-semibold text-dark text-truncate">
-              {{ getConversationTitle(conversation) }}
+            <div class="min-w-0">
+              <div class="chat-user-name fw-semibold text-dark text-truncate d-flex align-items-center gap-1">
+                <i class="fa-solid fa-users text-primary small" aria-hidden="true"></i>
+                <span class="text-truncate">{{ getConversationTitle(conversation) }}</span>
+              </div>
+              <span class="small text-muted">
+                {{ conversation.participants.length }} members · End-to-End Encrypted
+              </span>
             </div>
-            <span class="small text-muted">{{ conversation.participants.length }} members</span>
-          </div>
+          </button>
         }
       </div>
 
@@ -62,7 +72,7 @@
             class="btn btn-light btn-sm text-primary"
             title="Verify E2EE Safety Number"
             aria-label="Verify E2EE Safety Number"
-            (click)="openSafetyNumberModal(otherUser.id)"
+            (click)="openSafetyNumberModal(otherUser.id, otherUser.name)"
           >
             <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
           </button>
@@ -107,7 +117,7 @@
                 label="Verify"
                 variant="outline-secondary"
                 size="sm"
-                (clicked)="openSafetyNumberModal(peer.id)"
+                (clicked)="openSafetyNumberModal(peer.id, peer.name)"
               />
               <app-button
                 label="Trust New Key"
@@ -258,6 +268,230 @@
         <app-button label="Close" variant="light" size="sm" (clicked)="closeProfileModal()" />
       </div>
     </app-modal>
+  } @else {
+    <app-modal
+      [open]="groupMembersModalOpen()"
+      [title]="getConversationTitle(conversation) + ' · Group Info'"
+      (closed)="closeGroupMembersModal()"
+    >
+      <div class="group-modal-body overflow-y-auto pe-1">
+        <div class="d-flex align-items-center gap-3 pb-3 mb-3 border-bottom">
+          <app-avatar
+            [name]="getConversationTitle(conversation)"
+            [src]="conversation.icon"
+            size="lg"
+          />
+          <div class="min-w-0 flex-grow-1">
+            <h6 class="fw-bold text-dark mb-1 text-truncate">{{ getConversationTitle(conversation) }}</h6>
+            <p class="small text-muted mb-0">
+              {{ conversation.description || 'No group description added yet.' }}
+            </p>
+          </div>
+          @if (isCurrentUserGroupAdmin()) {
+            <div>
+              <input
+                #groupIconInput
+                type="file"
+                class="d-none"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                (change)="onGroupIconSelected($event)"
+              />
+              <app-button
+                label="Icon"
+                icon="fa-solid fa-camera"
+                variant="outline-primary"
+                size="sm"
+                [loading]="uploadingGroupIcon()"
+                (clicked)="groupIconInput.click()"
+              />
+            </div>
+          }
+        </div>
+
+        @if (isCurrentUserGroupAdmin()) {
+          <form
+            [formGroup]="groupEditForm"
+            (ngSubmit)="saveGroupInfo()"
+            class="p-3 bg-light rounded-3 mb-3"
+            novalidate
+          >
+            <div class="fw-semibold small text-dark mb-2">Edit Group Details</div>
+            <app-input
+              [control]="groupEditForm.controls.name"
+              label="Group Name"
+              fieldName="Group Name"
+              placeholder="Group name"
+              icon="fa-solid fa-users"
+            />
+            <app-input
+              [control]="groupEditForm.controls.icon"
+              label="Group Icon URL"
+              fieldName="Group Icon URL"
+              type="url"
+              placeholder="https://example.com/group-icon.png"
+              icon="fa-regular fa-image"
+            />
+            <div class="mb-2">
+              <label for="edit-group-desc" class="form-label fw-medium small text-secondary mb-1">
+                Description
+              </label>
+              <textarea
+                id="edit-group-desc"
+                rows="2"
+                class="form-control form-control-sm"
+                formControlName="description"
+                placeholder="Describe this group..."
+              ></textarea>
+              <div class="d-flex justify-content-between mt-1">
+                <app-validation-message
+                  [control]="groupEditForm.controls.description"
+                  fieldName="Description"
+                />
+                <span class="small text-muted ms-auto">
+                  {{ groupEditForm.controls.description.value.length }}/240
+                </span>
+              </div>
+            </div>
+            <div class="d-flex justify-content-end">
+              <app-button
+                type="submit"
+                label="Save Group"
+                icon="fa-solid fa-floppy-disk"
+                size="sm"
+                [loading]="savingGroupInfo()"
+                [disabled]="groupEditForm.invalid || groupEditForm.pristine"
+              />
+            </div>
+          </form>
+
+          <div class="p-3 border rounded-3 mb-3">
+            <div class="fw-semibold small text-dark mb-2">Add Members</div>
+            <form [formGroup]="addMemberSearchForm" (ngSubmit)="$event.preventDefault()" class="mb-2">
+              <app-input
+                [control]="addMemberSearchForm.controls.query"
+                type="search"
+                placeholder="Search teammates to add..."
+                icon="fa-solid fa-magnifying-glass"
+                fieldName="Search"
+              />
+            </form>
+            <div class="group-add-list overflow-y-auto">
+              @for (candidate of addMemberCandidates(); track candidate.id) {
+                <label class="forward-user-item d-flex align-items-center justify-content-between gap-2 p-2 rounded-3 cursor-pointer">
+                  <div class="d-flex align-items-center gap-2 min-w-0">
+                    <app-avatar [name]="candidate.name" [src]="candidate.avatar" size="sm" />
+                    <div class="min-w-0">
+                      <div class="fw-semibold small text-dark text-truncate">{{ candidate.name }}</div>
+                      <div class="small text-muted text-truncate">{{ candidate.email }}</div>
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    class="form-check-input flex-shrink-0"
+                    [checked]="addMemberIds().has(candidate.id)"
+                    (change)="toggleAddMember(candidate.id)"
+                  />
+                </label>
+              } @empty {
+                <div class="small text-muted text-center py-2">
+                  All teammates are already in this group.
+                </div>
+              }
+            </div>
+            @if (addMemberCandidates().length > 0) {
+              <div class="d-flex justify-content-end mt-2">
+                <app-button
+                  label="Add Selected"
+                  icon="fa-solid fa-user-plus"
+                  size="sm"
+                  [loading]="addingMembers()"
+                  [disabled]="addMemberIds().size === 0"
+                  (clicked)="submitAddMembers()"
+                />
+              </div>
+            }
+          </div>
+        }
+
+        <div class="fw-semibold small text-dark mb-2">
+          Members ({{ conversation.participants.length }})
+        </div>
+        <div class="d-flex flex-column gap-2">
+          @for (member of conversation.participants; track member.id) {
+            <div class="d-flex align-items-center justify-content-between gap-2 p-2 rounded-3 bg-light">
+              <div class="d-flex align-items-center gap-2 min-w-0">
+                <app-avatar [name]="member.name" [src]="member.avatar" size="sm" />
+                <div class="min-w-0">
+                  <div class="d-flex align-items-center flex-wrap gap-1">
+                    <span class="fw-semibold small text-dark text-truncate">
+                      {{ member.name }}
+                      @if (member.id === currentUserId()) {
+                        <span class="text-muted fw-normal">(You)</span>
+                      }
+                    </span>
+                    @if (isMemberAdmin(member.id)) {
+                      <span class="badge bg-primary-subtle text-primary small">Admin</span>
+                    }
+                    @if (isMemberCreator(member.id)) {
+                      <span class="badge bg-secondary-subtle text-secondary small">Creator</span>
+                    }
+                  </div>
+                  <div class="small text-muted text-truncate">{{ member.email }}</div>
+                </div>
+              </div>
+
+              <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                @if (member.id !== currentUserId()) {
+                  <button
+                    type="button"
+                    class="btn btn-white btn-sm text-primary border"
+                    title="Verify E2EE Safety Number"
+                    (click)="closeGroupMembersModal(); openSafetyNumberModal(member.id, member.name)"
+                  >
+                    <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
+                  </button>
+                }
+
+                @if (canToggleAdmin(member.id)) {
+                  <button
+                    type="button"
+                    class="btn btn-white btn-sm border"
+                    [class.text-warning]="isMemberAdmin(member.id)"
+                    [class.text-success]="!isMemberAdmin(member.id)"
+                    [disabled]="busyMemberId() === member.id"
+                    [title]="isMemberAdmin(member.id) ? 'Remove Admin' : 'Make Admin'"
+                    (click)="toggleMemberAdmin(member.id)"
+                  >
+                    <i
+                      class="fa-solid"
+                      [class.fa-user-shield]="!isMemberAdmin(member.id)"
+                      [class.fa-user-xmark]="isMemberAdmin(member.id)"
+                      aria-hidden="true"
+                    ></i>
+                  </button>
+                }
+
+                @if (canRemoveMember(member.id)) {
+                  <button
+                    type="button"
+                    class="btn btn-white btn-sm text-danger border"
+                    [disabled]="busyMemberId() === member.id"
+                    title="Remove from group"
+                    (click)="removeGroupMember(member.id)"
+                  >
+                    <i class="fa-solid fa-user-minus" aria-hidden="true"></i>
+                  </button>
+                }
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+
+      <div modal-footer class="w-100 d-flex justify-content-end">
+        <app-button label="Close" variant="light" size="sm" (clicked)="closeGroupMembersModal()" />
+      </div>
+    </app-modal>
   }
 
   <app-modal
@@ -313,62 +547,60 @@
     </div>
   </app-modal>
 
-  @if (!conversation.isGroup && getOtherParticipant(conversation); as otherUser) {
-    <app-modal
-      [open]="safetyModalOpen()"
-      title="End-to-End Encryption Verification"
-      (closed)="closeSafetyNumberModal()"
-    >
-      @if (loadingSafetyNumber()) {
-        <app-loader message="Computing Signal Protocol safety number..." />
-      } @else if (safetyError(); as err) {
-        <div class="alert alert-danger small mb-0">{{ err }}</div>
-      } @else if (safetyNumberInfo(); as safety) {
-        <div class="small">
-          <div class="d-flex align-items-center justify-content-between mb-3">
-            <span class="text-muted">Security status with <strong>{{ otherUser.name }}</strong></span>
-            @if (safety.trustState === 'VERIFIED') {
-              <span class="badge bg-success-subtle text-success rounded-pill">
-                <i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i>
-                Verified
-              </span>
-            } @else {
-              <span class="badge bg-secondary-subtle text-secondary rounded-pill">
-                Unverified (TOFU)
-              </span>
-            }
-          </div>
-
-          <p class="text-muted mb-2">
-            Compare this 60-digit safety number with {{ otherUser.name }} out-of-band to verify no man-in-the-middle interception is present:
-          </p>
-
-          <div class="bg-light border rounded-3 p-3 font-monospace text-center fw-semibold mb-3 user-select-all">
-            {{ safety.numeric }}
-          </div>
-
-          <div class="text-muted">
-            Key commitment: <span class="font-monospace">{{ safety.fingerprintHex.slice(0, 24) }}...</span>
-          </div>
-        </div>
-      }
-
-      <div modal-footer class="w-100 d-flex justify-content-between align-items-center gap-2">
-        <app-button label="Close" variant="light" size="sm" (clicked)="closeSafetyNumberModal()" />
-        @if (safetyNumberInfo(); as safety) {
-          @if (safety.trustState !== 'VERIFIED') {
-            <app-button
-              label="Mark as Verified"
-              icon="fa-solid fa-shield-halved"
-              size="sm"
-              [loading]="verifyingSafetyNumber()"
-              (clicked)="markSafetyNumberVerified()"
-            />
+  <app-modal
+    [open]="safetyModalOpen()"
+    title="End-to-End Encryption Verification"
+    (closed)="closeSafetyNumberModal()"
+  >
+    @if (loadingSafetyNumber()) {
+      <app-loader message="Computing Signal Protocol safety number..." />
+    } @else if (safetyError(); as err) {
+      <div class="alert alert-danger small mb-0">{{ err }}</div>
+    } @else if (safetyNumberInfo(); as safety) {
+      <div class="small">
+        <div class="d-flex align-items-center justify-content-between mb-3">
+          <span class="text-muted">Security status with <strong>{{ safetyPeerName() }}</strong></span>
+          @if (safety.trustState === 'VERIFIED') {
+            <span class="badge bg-success-subtle text-success rounded-pill">
+              <i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i>
+              Verified
+            </span>
+          } @else {
+            <span class="badge bg-secondary-subtle text-secondary rounded-pill">
+              Unverified (TOFU)
+            </span>
           }
-        }
+        </div>
+
+        <p class="text-muted mb-2">
+          Compare this 60-digit safety number with {{ safetyPeerName() }} out-of-band to verify no man-in-the-middle interception is present:
+        </p>
+
+        <div class="bg-light border rounded-3 p-3 font-monospace text-center fw-semibold mb-3 user-select-all">
+          {{ safety.numeric }}
+        </div>
+
+        <div class="text-muted">
+          Key commitment: <span class="font-monospace">{{ safety.fingerprintHex.slice(0, 24) }}...</span>
+        </div>
       </div>
-    </app-modal>
-  }
+    }
+
+    <div modal-footer class="w-100 d-flex justify-content-between align-items-center gap-2">
+      <app-button label="Close" variant="light" size="sm" (clicked)="closeSafetyNumberModal()" />
+      @if (safetyNumberInfo(); as safety) {
+        @if (safety.trustState !== 'VERIFIED') {
+          <app-button
+            label="Mark as Verified"
+            icon="fa-solid fa-shield-halved"
+            size="sm"
+            [loading]="verifyingSafetyNumber()"
+            (clicked)="markSafetyNumberVerified()"
+          />
+        }
+      }
+    </div>
+  </app-modal>
 
   <app-confirmation-dialog
     [open]="!!pendingDelete()"

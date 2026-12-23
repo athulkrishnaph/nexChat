@@ -157,6 +157,32 @@ export const emitConversationDeleted = (
   }
 };
 
+export const emitConversationCreated = (
+  participantIds: string[],
+  conversation: unknown
+): void => {
+  if (!ioInstance) {
+    return;
+  }
+
+  for (const participantId of participantIds) {
+    ioInstance.to(getUserRoom(participantId)).emit('conversation:created', conversation);
+  }
+};
+
+export const emitConversationUpdated = (
+  participantIds: string[],
+  conversation: unknown
+): void => {
+  if (!ioInstance) {
+    return;
+  }
+
+  for (const participantId of participantIds) {
+    ioInstance.to(getUserRoom(participantId)).emit('conversation:updated', conversation);
+  }
+};
+
 export const emitDeviceRevoked = (userId: string, deviceId: number): void => {
   if (!ioInstance) {
     return;

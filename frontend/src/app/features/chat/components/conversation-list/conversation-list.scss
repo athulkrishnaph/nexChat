@@ -46,3 +46,21 @@
 .preview-label {
   font-size: 0.8125rem;
 }
+
+.group-badge-icon {
+  font-size: 0.72rem;
+  flex-shrink: 0;
+}
+
+.group-member-list {
+  max-height: 260px;
+  @include custom-scrollbar;
+}
+
+.group-member-item {
+  transition: background-color 0.14s ease;
+
+  &:hover {
+    background-color: var(--nex-surface-muted);
+  }
+}

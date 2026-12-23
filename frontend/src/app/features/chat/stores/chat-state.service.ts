@@ -111,9 +111,18 @@ export class ChatStateService {
 
   upsertConversation(conversation: Conversation): void {
     this.conversationsSignal.update((list) => {
-      const exists = list.some((c) => c.id === conversation.id);
-      if (exists) {
-        return list.map((c) => (c.id === conversation.id ? { ...c, ...conversation } : c));
+      const existing = list.find((c) => c.id === conversation.id);
+      if (existing) {
+        const mergedLast =
+          existing.lastMessage?.decryptedPayload &&
+          conversation.lastMessage?.clientMessageId === existing.lastMessage.clientMessageId &&
+          !conversation.lastMessage?.decryptedPayload
+            ? existing.lastMessage
+            : (conversation.lastMessage ?? existing.lastMessage);
+
+        return list.map((c) =>
+          c.id === conversation.id ? { ...c, ...conversation, lastMessage: mergedLast } : c
+        );
       }
       return [conversation, ...list];
     });

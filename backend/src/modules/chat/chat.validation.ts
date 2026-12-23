@@ -13,11 +13,51 @@ const rejectPlaintextFields = (val: Record<string, unknown>, ctx: z.RefinementCt
   }
 };
 
-export const createConversationSchema = z.object({
-  participantId: z.string().min(1, 'Participant ID is required.').optional(),
-  participantIds: z.array(z.string().min(1)).optional(),
-  isGroup: z.boolean().optional(),
-  name: z.string().trim().max(80).optional()
+export const createConversationSchema = z
+  .object({
+    participantId: z.string().min(1, 'Participant ID is required.').optional(),
+    participantIds: z.array(z.string().min(1)).optional(),
+    isGroup: z.boolean().optional(),
+    name: z.string().trim().max(80).optional(),
+    description: z.string().trim().max(240).optional(),
+    icon: z.string().trim().max(500).optional()
+  })
+  .superRefine((val, ctx) => {
+    if (val.isGroup) {
+      if (!val.name || val.name.trim().length < 2) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['name'],
+          message: 'Group name must be at least 2 characters.'
+        });
+      }
+      if (!val.participantIds || val.participantIds.length === 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['participantIds'],
+          message: 'Select at least one teammate for the group.'
+        });
+      }
+    }
+  });
+
+export const updateGroupSchema = z
+  .object({
+    name: z.string().trim().min(2, 'Group name must be at least 2 characters.').max(80).optional(),
+    description: z.string().trim().max(240).optional(),
+    icon: z.string().trim().max(500).optional()
+  })
+  .refine(
+    (val) => val.name !== undefined || val.description !== undefined || val.icon !== undefined,
+    { message: 'Provide at least one group field to update.' }
+  );
+
+export const addGroupMembersSchema = z.object({
+  memberIds: z.array(z.string().min(1)).min(1, 'Select at least one member to add.').max(50)
+});
+
+export const updateGroupAdminSchema = z.object({
+  isAdmin: z.boolean()
 });
 
 export const protocolHeaderSchema = z
@@ -70,6 +110,9 @@ export const bulkDeleteMessagesSchema = z.object({
 });
 
 export type CreateConversationInput = z.infer<typeof createConversationSchema>;
+export type UpdateGroupInput = z.infer<typeof updateGroupSchema>;
+export type AddGroupMembersInput = z.infer<typeof addGroupMembersSchema>;
+export type UpdateGroupAdminInput = z.infer<typeof updateGroupAdminSchema>;
 export type EncryptedEnvelopeInput = z.infer<typeof encryptedEnvelopeSchema>;
 export type SendEncryptedMessageInput = z.infer<typeof sendEncryptedMessageSchema>;
 export type EditEncryptedMessageInput = z.infer<typeof editEncryptedMessageSchema>;

@@ -7,9 +7,12 @@ import { UserModel } from '../../models/user.model';
 import { ApiError } from '../../utils/api-error';
 import { ensureActiveOwnDevice } from '../keys/keys.service';
 import {
+  AddGroupMembersInput,
   CreateConversationInput,
   EditEncryptedMessageInput,
-  SendEncryptedMessageInput
+  SendEncryptedMessageInput,
+  UpdateGroupAdminInput,
+  UpdateGroupInput
 } from './chat.validation';
 
 export type DeleteMessageScope = 'me' | 'everyone';
@@ -181,11 +184,31 @@ export const createOrGetConversation = async (
   deviceId?: number
 ) => {
   if (input.isGroup && input.participantIds?.length) {
-    const uniqueIds = Array.from(new Set([currentUserId, ...input.participantIds]));
+    const otherIds = input.participantIds.filter(
+      (id) => id !== currentUserId && Types.ObjectId.isValid(id)
+    );
+    const uniqueIds = Array.from(new Set([currentUserId, ...otherIds]));
+
+    if (uniqueIds.length < 2) {
+      throw new ApiError(400, 'Select at least one other valid user to create a group.');
+    }
+
+    const existingCount = await UserModel.countDocuments({
+      _id: { $in: uniqueIds }
+    });
+    if (existingCount !== uniqueIds.length) {
+      throw new ApiError(404, 'One or more selected participants do not exist.');
+    }
+
+    const creatorObjectId = new Types.ObjectId(currentUserId);
     const conversation = await ConversationModel.create({
       participants: uniqueIds,
       isGroup: true,
-      name: input.name || 'Group Chat'
+      name: input.name?.trim() || 'Group Chat',
+      description: input.description?.trim() ?? '',
+      icon: input.icon?.trim() || undefined,
+      createdBy: creatorObjectId,
+      admins: [creatorObjectId]
     });
     await populateConversation(conversation);
     return { ...conversation.toJSON(), unreadCount: 0 };
@@ -632,6 +655,230 @@ export const markConversationRead = async (conversationId: string, userId: strin
   };
 };
 
+const ensureGroupConversation = async (conversationId: string, userId: string) => {
+  const conversation = await ensureConversationMember(conversationId, userId);
+  if (!conversation.isGroup) {
+    throw new ApiError(400, 'This action is only supported for group conversations.');
+  }
+  return conversation;
+};
+
+const isGroupCreator = (conversation: IConversation, userId: string): boolean =>
+  Boolean(conversation.createdBy && String(conversation.createdBy) === userId);
+
+const isGroupAdmin = (conversation: IConversation, userId: string): boolean =>
+  isGroupCreator(conversation, userId) ||
+  (conversation.admins ?? []).some((id) => String(id) === userId);
+
+export const updateGroupInfo = async (
+  conversationId: string,
+  userId: string,
+  input: UpdateGroupInput
+) => {
+  const conversation = await ensureGroupConversation(conversationId, userId);
+  if (!isGroupAdmin(conversation, userId)) {
+    throw new ApiError(403, 'Only group admins or the group creator can update group details.');
+  }
+
+  if (input.name !== undefined) {
+    conversation.name = input.name.trim();
+  }
+  if (input.description !== undefined) {
+    conversation.description = input.description.trim();
+  }
+  if (input.icon !== undefined) {
+    conversation.icon = input.icon.trim() || undefined;
+  }
+
+  await conversation.save();
+  await populateConversation(conversation);
+
+  return {
+    conversation: conversation.toJSON(),
+    participantIds: conversation.participants.map(String)
+  };
+};
+
+export const uploadGroupIcon = async (
+  conversationId: string,
+  userId: string,
+  file: Express.Multer.File
+) => {
+  const conversation = await ensureGroupConversation(conversationId, userId);
+  if (!isGroupAdmin(conversation, userId)) {
+    throw new ApiError(403, 'Only group admins or the group creator can update the group icon.');
+  }
+
+  const uploaded = await uploadBufferToCloudinary(file.buffer, {
+    folder: `nexchat/groups/${conversationId}`,
+    resourceType: 'image',
+    transformation: [{ width: 400, height: 400, crop: 'fill' }]
+  });
+
+  conversation.icon = uploaded.url;
+  await conversation.save();
+  await populateConversation(conversation);
+
+  return {
+    conversation: conversation.toJSON(),
+    participantIds: conversation.participants.map(String)
+  };
+};
+
+export const addGroupMembers = async (
+  conversationId: string,
+  userId: string,
+  input: AddGroupMembersInput
+) => {
+  const conversation = await ensureGroupConversation(conversationId, userId);
+  if (!isGroupAdmin(conversation, userId)) {
+    throw new ApiError(403, 'Only group admins or the group creator can add members.');
+  }
+
+  const validIds = Array.from(
+    new Set(input.memberIds.filter((id) => Types.ObjectId.isValid(id)))
+  );
+  if (validIds.length === 0) {
+    throw new ApiError(400, 'Please select at least one valid user.');
+  }
+
+  const existingUsersCount = await UserModel.countDocuments({
+    _id: { $in: validIds }
+  });
+  if (existingUsersCount !== validIds.length) {
+    throw new ApiError(404, 'One or more selected users do not exist.');
+  }
+
+  const memberObjectIds = validIds.map((id) => new Types.ObjectId(id));
+  const updated = await ConversationModel.findByIdAndUpdate(
+    conversation._id,
+    {
+      $addToSet: { participants: { $each: memberObjectIds } },
+      $pull: { deletedFor: { $in: memberObjectIds } }
+    },
+    { new: true }
+  );
+
+  if (!updated) {
+    throw new ApiError(404, 'Conversation not found.');
+  }
+
+  await populateConversation(updated);
+
+  return {
+    conversation: updated.toJSON(),
+    participantIds: updated.participants.map(String)
+  };
+};
+
+export const removeGroupMember = async (
+  conversationId: string,
+  userId: string,
+  targetMemberId: string
+) => {
+  const conversation = await ensureGroupConversation(conversationId, userId);
+  if (!isGroupAdmin(conversation, userId)) {
+    throw new ApiError(403, 'Only group admins or the group creator can remove members.');
+  }
+
+  if (!Types.ObjectId.isValid(targetMemberId)) {
+    throw new ApiError(400, 'Invalid member ID.');
+  }
+
+  if (targetMemberId === userId) {
+    throw new ApiError(400, 'Use Leave Group to remove yourself from the group.');
+  }
+
+  if (isGroupCreator(conversation, targetMemberId)) {
+    throw new ApiError(403, 'The group creator cannot be removed from the group.');
+  }
+
+  const isTargetParticipant = conversation.participants.some(
+    (id) => String(id) === targetMemberId
+  );
+  if (!isTargetParticipant) {
+    throw new ApiError(404, 'User is not a member of this group.');
+  }
+
+  if (isGroupAdmin(conversation, targetMemberId) && !isGroupCreator(conversation, userId)) {
+    throw new ApiError(403, 'Only the group creator can remove another admin.');
+  }
+
+  const targetObjectId = new Types.ObjectId(targetMemberId);
+  const updated = await ConversationModel.findByIdAndUpdate(
+    conversation._id,
+    {
+      $pull: {
+        participants: targetObjectId,
+        admins: targetObjectId
+      }
+    },
+    { new: true }
+  );
+
+  if (!updated) {
+    throw new ApiError(404, 'Conversation not found.');
+  }
+
+  await populateConversation(updated);
+
+  return {
+    conversation: updated.toJSON(),
+    participantIds: updated.participants.map(String),
+    removedUserId: targetMemberId
+  };
+};
+
+export const updateGroupAdmin = async (
+  conversationId: string,
+  userId: string,
+  targetMemberId: string,
+  input: UpdateGroupAdminInput
+) => {
+  const conversation = await ensureGroupConversation(conversationId, userId);
+  if (!isGroupCreator(conversation, userId)) {
+    throw new ApiError(
+      403,
+      'Only the group creator can promote or demote group admins.'
+    );
+  }
+
+  if (!Types.ObjectId.isValid(targetMemberId)) {
+    throw new ApiError(400, 'Invalid member ID.');
+  }
+
+  if (isGroupCreator(conversation, targetMemberId) && !input.isAdmin) {
+    throw new ApiError(400, 'The group creator remains an admin.');
+  }
+
+  const isTargetParticipant = conversation.participants.some(
+    (id) => String(id) === targetMemberId
+  );
+  if (!isTargetParticipant) {
+    throw new ApiError(404, 'User is not a member of this group.');
+  }
+
+  const targetObjectId = new Types.ObjectId(targetMemberId);
+  const updated = await ConversationModel.findByIdAndUpdate(
+    conversation._id,
+    input.isAdmin
+      ? { $addToSet: { admins: targetObjectId } }
+      : { $pull: { admins: targetObjectId } },
+    { new: true }
+  );
+
+  if (!updated) {
+    throw new ApiError(404, 'Conversation not found.');
+  }
+
+  await populateConversation(updated);
+
+  return {
+    conversation: updated.toJSON(),
+    participantIds: updated.participants.map(String)
+  };
+};
+
 export const deleteConversation = async (conversationId: string, userId: string) => {
   const conversation = await ensureConversationMember(conversationId, userId);
   const userObjectId = new Types.ObjectId(userId);
@@ -645,17 +892,44 @@ export const deleteConversation = async (conversationId: string, userId: string)
   if (conversation.isGroup && participantIds.length > 1) {
     const updated = await ConversationModel.findByIdAndUpdate(
       conversation._id,
-      { $pull: { participants: userObjectId } },
+      {
+        $pull: {
+          participants: userObjectId,
+          admins: userObjectId
+        }
+      },
       { new: true }
     );
     const remaining = updated?.participants.length ?? 0;
     if (remaining === 0) {
       await MessageModel.deleteMany({ conversationId: conversation._id });
       await ConversationModel.findByIdAndDelete(conversation._id);
+      return {
+        conversationId,
+        participantIds: [userId],
+        remainingParticipantIds: [] as string[],
+        updatedGroup: null
+      };
     }
+
+    if (updated && updated.createdBy && String(updated.createdBy) === userId) {
+      const nextOwner = updated.admins[0] ?? updated.participants[0];
+      updated.createdBy = nextOwner;
+      if (!updated.admins.some((id) => String(id) === String(nextOwner))) {
+        updated.admins.push(nextOwner);
+      }
+      await updated.save();
+    }
+
+    if (updated) {
+      await populateConversation(updated);
+    }
+
     return {
       conversationId,
-      participantIds: [userId]
+      participantIds: [userId],
+      remainingParticipantIds: updated ? updated.participants.map(String) : [],
+      updatedGroup: updated ? updated.toJSON() : null
     };
   }
 
@@ -674,6 +948,8 @@ export const deleteConversation = async (conversationId: string, userId: string)
 
   return {
     conversationId,
-    participantIds: [userId]
+    participantIds: [userId],
+    remainingParticipantIds: [] as string[],
+    updatedGroup: null
   };
 };

@@ -4,17 +4,22 @@ import { ApiError } from '../../utils/api-error';
 import { asyncHandler } from '../../utils/async-handler';
 import * as chatService from './chat.service';
 import {
+  emitConversationCreated,
   emitConversationDeleted,
+  emitConversationUpdated,
   emitEncryptedDeliveries,
   emitEncryptedMessageUpdated,
   emitMessageDeleted,
   emitReadReceipt
 } from './chat.socket';
 import {
+  AddGroupMembersInput,
   BulkDeleteMessagesInput,
   CreateConversationInput,
   EditEncryptedMessageInput,
-  SendEncryptedMessageInput
+  SendEncryptedMessageInput,
+  UpdateGroupAdminInput,
+  UpdateGroupInput
 } from './chat.validation';
 
 const parseDeviceId = (req: AuthenticatedRequest): number | undefined => {
@@ -38,11 +43,19 @@ export const getConversations = asyncHandler(
 
 export const createOrGetConversation = asyncHandler(
   async (req: AuthenticatedRequest, res: Response) => {
+    const body = req.body as CreateConversationInput;
     const conversation = await chatService.createOrGetConversation(
       req.userId!,
-      req.body as CreateConversationInput,
+      body,
       parseDeviceId(req)
     );
+    if (body.isGroup) {
+      const participants = (conversation as { participants?: Array<{ id?: string }> }).participants ?? [];
+      const participantIds = participants
+        .map((p) => p.id)
+        .filter((id): id is string => Boolean(id));
+      emitConversationCreated(participantIds, conversation);
+    }
     res.status(200).json({ conversation });
   }
 );
@@ -176,11 +189,88 @@ export const markAsRead = asyncHandler(async (req: AuthenticatedRequest, res: Re
   res.status(200).json({ message: 'Conversation marked as read.' });
 });
 
+export const updateGroupInfo = asyncHandler(
+  async (req: AuthenticatedRequest, res: Response) => {
+    const conversationId = String(req.params.id);
+    const { conversation, participantIds } = await chatService.updateGroupInfo(
+      conversationId,
+      req.userId!,
+      req.body as UpdateGroupInput
+    );
+    emitConversationUpdated(participantIds, conversation);
+    res.status(200).json({ conversation });
+  }
+);
+
+export const uploadGroupIcon = asyncHandler(
+  async (req: AuthenticatedRequest, res: Response) => {
+    const file = req.file;
+    if (!file) {
+      throw new ApiError(400, 'Group icon image is required.');
+    }
+
+    const conversationId = String(req.params.id);
+    const { conversation, participantIds } = await chatService.uploadGroupIcon(
+      conversationId,
+      req.userId!,
+      file
+    );
+    emitConversationUpdated(participantIds, conversation);
+    res.status(200).json({ conversation });
+  }
+);
+
+export const addGroupMembers = asyncHandler(
+  async (req: AuthenticatedRequest, res: Response) => {
+    const conversationId = String(req.params.id);
+    const { conversation, participantIds } = await chatService.addGroupMembers(
+      conversationId,
+      req.userId!,
+      req.body as AddGroupMembersInput
+    );
+    emitConversationUpdated(participantIds, conversation);
+    res.status(200).json({ conversation });
+  }
+);
+
+export const removeGroupMember = asyncHandler(
+  async (req: AuthenticatedRequest, res: Response) => {
+    const conversationId = String(req.params.id);
+    const { conversation, participantIds, removedUserId } =
+      await chatService.removeGroupMember(
+        conversationId,
+        req.userId!,
+        String(req.params.memberId)
+      );
+    emitConversationUpdated(participantIds, conversation);
+    emitConversationDeleted([removedUserId], conversationId);
+    res.status(200).json({ conversation });
+  }
+);
+
+export const updateGroupAdmin = asyncHandler(
+  async (req: AuthenticatedRequest, res: Response) => {
+    const conversationId = String(req.params.id);
+    const { conversation, participantIds } = await chatService.updateGroupAdmin(
+      conversationId,
+      req.userId!,
+      String(req.params.memberId),
+      req.body as UpdateGroupAdminInput
+    );
+    emitConversationUpdated(participantIds, conversation);
+    res.status(200).json({ conversation });
+  }
+);
+
 export const deleteConversation = asyncHandler(
   async (req: AuthenticatedRequest, res: Response) => {
     const conversationId = String(req.params.id);
-    const { participantIds } = await chatService.deleteConversation(conversationId, req.userId!);
+    const { participantIds, remainingParticipantIds, updatedGroup } =
+      await chatService.deleteConversation(conversationId, req.userId!);
     emitConversationDeleted(participantIds, conversationId);
+    if (updatedGroup && remainingParticipantIds.length > 0) {
+      emitConversationUpdated(remainingParticipantIds, updatedGroup);
+    }
     res.status(200).json({ message: 'Conversation deleted successfully.', conversationId });
   }
 );

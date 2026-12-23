@@ -36,9 +36,9 @@
 
 <app-confirmation-dialog
   [open]="!!pendingDeleteConversation()"
-  title="Delete Conversation"
-  [message]="'Delete your conversation with ' + deleteConversationName + ' from your view? The other participant will still be able to see it.'"
-  confirmLabel="Delete Conversation"
+  [title]="pendingDeleteConversation()?.isGroup ? 'Leave Group' : 'Delete Conversation'"
+  [message]="deleteConversationMessage"
+  [confirmLabel]="pendingDeleteConversation()?.isGroup ? 'Leave Group' : 'Delete Conversation'"
   confirmVariant="danger"
   [loading]="deletingConversation()"
   (confirmed)="onConfirmDeleteConversation()"

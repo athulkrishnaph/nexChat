@@ -56,6 +56,10 @@ export interface Conversation {
   participants: User[];
   isGroup: boolean;
   name?: string;
+  description?: string;
+  icon?: string;
+  createdBy?: string;
+  admins?: string[];
   lastMessage?: Message | null;
   unreadCount: number;
   updatedAt: string;
@@ -67,6 +71,14 @@ export interface CreateConversationPayload {
   participantIds?: string[];
   isGroup?: boolean;
   name?: string;
+  description?: string;
+  icon?: string;
+}
+
+export interface UpdateGroupPayload {
+  name?: string;
+  description?: string;
+  icon?: string;
 }
 
 export interface TypingEventPayload {

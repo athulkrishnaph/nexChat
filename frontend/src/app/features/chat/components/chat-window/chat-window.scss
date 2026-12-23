@@ -18,6 +18,16 @@
   max-height: 280px;
 }
 
+.group-modal-body {
+  @include custom-scrollbar;
+  max-height: 68vh;
+}
+
+.group-add-list {
+  @include custom-scrollbar;
+  max-height: 180px;
+}
+
 .forward-user-item:hover {
   background-color: var(--nex-surface-muted);
 }

@@ -37,6 +37,14 @@ export class ChatLayout implements OnInit {
     return conv ? this.chatState.getConversationTitle(conv) : 'this conversation';
   }
 
+  get deleteConversationMessage(): string {
+    const conv = this.pendingDeleteConversation();
+    if (conv?.isGroup) {
+      return `Leave and delete group "${this.deleteConversationName}" from your view? Other members will remain in the group.`;
+    }
+    return `Delete your conversation with ${this.deleteConversationName} from your view? The other participant will still be able to see it.`;
+  }
+
   ngOnInit(): void {
     this.chatApi
       .getConversations()

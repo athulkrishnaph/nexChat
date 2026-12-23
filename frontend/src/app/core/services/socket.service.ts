@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { Socket, io } from 'socket.io-client';
 import { environment } from '../../../environments/environment';
 import {
+  Conversation,
   ConversationDeletedEventPayload,
   DeviceRevokedEventPayload,
   Message,
@@ -181,6 +182,19 @@ export class SocketService {
     socket.on('user:deleted', (payload: UserDeletedEventPayload) => {
       this.userState.removeUser(payload.userId);
       this.chatState.removeConversationsWithUser(payload.userId);
+    });
+
+    socket.on('conversation:created', (conversation: Conversation) => {
+      this.chatState.upsertConversation(conversation);
+    });
+
+    socket.on('conversation:updated', async (conversation: Conversation) => {
+      if (conversation.lastMessage) {
+        const decryptedLast = await this.encryption.decryptMessageRecord(conversation.lastMessage);
+        this.chatState.upsertConversation({ ...conversation, lastMessage: decryptedLast });
+      } else {
+        this.chatState.upsertConversation(conversation);
+      }
     });
 
     socket.on('conversation:deleted', (payload: ConversationDeletedEventPayload) => {
